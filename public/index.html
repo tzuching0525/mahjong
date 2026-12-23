@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<title>麻將 PvP</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+
+<!-- ============ 首頁 ============ -->
+<section id="screen-home" class="screen">
+  <div class="home-wrap">
+    <header class="home-title">
+      <div class="title-tiles" id="title-tiles"></div>
+      <h1>麻將 PvP</h1>
+      <p>和朋友在瀏覽器裡一起打麻將 ── 日本麻將（三人／四人）・台灣十六張</p>
+    </header>
+
+    <div class="card name-card">
+      <label for="in-name">你的暱稱</label>
+      <input id="in-name" maxlength="12" placeholder="例如：小明" autocomplete="nickname">
+    </div>
+
+    <div class="home-grid">
+      <div class="card" id="join-card">
+        <h2>加入房間</h2>
+        <p class="muted">輸入朋友給你的 4 碼房號</p>
+        <input id="in-room" class="room-input" maxlength="4" placeholder="ABCD" autocomplete="off">
+        <button id="btn-join" class="btn primary big">加入</button>
+      </div>
+      <div class="card" id="create-card">
+        <h2>開新房間</h2>
+        <div id="create-rules"></div>
+        <button id="btn-create" class="btn primary big">建立房間</button>
+      </div>
+    </div>
+    <p class="muted small center">第一次玩？進到牌桌後按右上角的「？」看操作說明。</p>
+  </div>
+</section>
+
+<!-- ============ 房間大廳 ============ -->
+<section id="screen-lobby" class="screen hidden">
+  <div class="lobby-wrap">
+    <div class="card lobby-card">
+      <div class="lobby-head">
+        <div>
+          <div class="muted small">房號</div>
+          <div id="lb-code" class="room-code">----</div>
+        </div>
+        <div class="lobby-share">
+          <button id="lb-copy" class="btn primary">複製邀請連結</button>
+          <div id="lb-link" class="muted small"></div>
+          <div id="lb-reach" class="reach"></div>
+        </div>
+      </div>
+      <h3>玩家</h3>
+      <div id="lb-seats" class="seats"></div>
+      <h3>規則</h3>
+      <div id="lb-rules"></div>
+      <div id="lb-actions" class="lobby-actions"></div>
+    </div>
+    <div class="card chat-card">
+      <h3>聊天</h3>
+      <div id="lb-chat" class="chat-list"></div>
+      <form class="chat-form" data-chat>
+        <input maxlength="120" placeholder="說點什麼…">
+        <button class="btn">送出</button>
+      </form>
+    </div>
+  </div>
+</section>
+
+<!-- ============ 牌桌 ============ -->
+<section id="screen-game" class="screen hidden">
+  <div id="topbar">
+    <div class="tb-left">
+      <span class="tb-room">房號 <b id="tb-code"></b></span>
+      <span id="tb-variant" class="tb-chip"></span>
+      <span id="tb-conn" class="tb-conn"></span>
+    </div>
+    <div class="tb-right">
+      <label class="toggle" title="可以胡牌時自動胡"><input type="checkbox" data-pref="autoWin"><span>自動胡</span></label>
+      <label class="toggle" title="有人打牌可吃碰槓時自動跳過（胡牌不會跳過）"><input type="checkbox" data-pref="noCall"><span>不吃碰</span></label>
+      <label class="toggle" title="輪到你時發出提示音"><input type="checkbox" data-pref="sound"><span>音效</span></label>
+      <label class="toggle" title="在筒子、條子的角落顯示數字，新手比較好認"><input type="checkbox" data-pref="nums"><span>牌面數字</span></label>
+      <button id="btn-log" class="icon-btn" title="紀錄與聊天">☰</button>
+      <button id="btn-help" class="icon-btn" title="操作說明">？</button>
+      <button id="btn-exit" class="icon-btn" title="離開">⎋</button>
+    </div>
+  </div>
+
+  <div id="stage"><div id="table"></div></div>
+
+  <aside id="sidelog">
+    <div class="sl-title">牌局紀錄</div>
+    <div id="log-list" class="log-list"></div>
+    <div id="game-chat" class="chat-list mini"></div>
+    <form class="chat-form" data-chat>
+      <input maxlength="120" placeholder="聊天…">
+      <button class="btn">送</button>
+    </form>
+  </aside>
+
+  <div id="hintbox" class="hidden"></div>
+  <div id="actions"></div>
+  <div id="myarea">
+    <div id="mystatus"></div>
+    <div id="myhand"></div>
+  </div>
+</section>
+
+<div id="modal" class="hidden"></div>
+<div id="modal-tab" class="hidden"><button class="btn primary">顯示結果</button></div>
+
+<div id="help" class="hidden">
+  <div class="modal-card help-card">
+    <h2>怎麼玩</h2>
+    <ul>
+      <li><b>打牌：</b>輪到你時，<b>點一下</b>選牌（牌會浮起），<b>再點一次</b>就打出去。電腦上也可以直接雙擊。</li>
+      <li><b>綠色圓點</b>：打出這張之後會聽牌。選起來時左下角會顯示「聽哪些牌、還剩幾張」。</li>
+      <li><b>吃／碰／槓／胡：</b>別人打出你能用的牌時，右下角會跳出按鈕；不要就按「過」。</li>
+      <li><b>立直（日麻）：</b>按「立直」後只有能立直的牌會亮起，選一張打出即可；立直後會自動摸切。</li>
+      <li><b>自動胡／不吃碰：</b>右上角開關。開了「不吃碰」後，只有能胡時才會問你。</li>
+      <li><b>看牌：</b>選起一張牌時，桌上相同的牌會一起亮起，方便算還剩幾張。認不出筒子、條子的話，打開右上角「牌面數字」。</li>
+      <li><b>有人斷線：</b>斷線超過 20 秒會先自動代打（摸什麼打什麼、不吃碰），回來後自動交還。</li>
+      <li><b>斷線：</b>重新整理即可回來；若關掉了分頁，用<b>同一個暱稱</b>重新加入同一個房號就能拿回座位。</li>
+    </ul>
+    <h3>規則摘要</h3>
+    <ul class="small">
+      <li><b>日本麻將：</b>需要至少一個役才能胡。有振聽、食替限制、赤寶牌、裏寶牌、一發、槓寶牌。三人麻將去掉 2～8 萬、不能吃、北可以「拔北」當寶牌，自摸時少一家付（自摸損）。</li>
+      <li><b>台灣麻將：</b>16 張，5 組＋1 對胡牌；摸到花自動補花。只有離放槍者最近的一家能胡（截胡）。結算：底＋台數×每台；莊家台與連莊台只在莊家跟對方之間計算。流局莊家連莊。</li>
+    </ul>
+    <button class="btn primary" data-close-help>知道了</button>
+  </div>
+</div>
+
+<div id="rotate-tip" class="hidden">
+  <div>📱↻</div>
+  <p>把手機轉成橫向會比較好玩</p>
+  <button class="btn">直接繼續</button>
+</div>
+
+<div id="toast"></div>
+
+<script src="/tiles.js"></script>
+<script src="/app.js"></script>
+</body>
+</html>

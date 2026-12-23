@@ -1,0 +1,8 @@
+__pycache__/
+*.pyc
+# cloudflared 會在第一次用外網模式時自動下載到這裡（約 60 MB，不放進 git）
+tools/
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
