@@ -17,11 +17,16 @@ const VARIANTS = {
   jp4: { label: '日本麻將・四人', desc: '立直、役、翻符計分', family: 'jp' },
   jp3: { label: '日本麻將・三人', desc: '無 2～8 萬・拔北・不能吃', family: 'jp' },
   tw4: { label: '台灣麻將・十六張', desc: '16 張・花牌・台數計分', family: 'tw' },
+  am4: { label: '美國麻將', desc: '換牌・百搭・照牌型卡胡', family: 'am' },
 };
 const LENGTHS = {
   jp: [['one', '單局（試玩）'], ['east', '東風戰'], ['south', '半莊戰']],
   tw: [['one', '單局（試玩）'], ['east', '一圈（東風）'], ['south', '兩圈'], ['full', '一將（四圈）']],
+  am: [['one', '單局（試玩）'], ['east', '一圈（4 局）'], ['south', '兩圈（8 局）'], ['full', '四圈（16 局）']],
 };
+const CHARLESTONS = [['full', '標準：兩輪＋禮貌換牌'], ['one', '只換第一輪'], ['none', '不換牌']];
+const MINVALS = [[0, '不限'], [30, '30 分以上'], [35, '35 分以上'], [40, '40 分以上']];
+const EXPOSE = { 3: ['碰', 'pon'], 4: ['槓', 'kan'], 5: ['五同', 'kan'] };
 const TIMERS = [[0, '不限時'], [15, '每步 15 秒'], [30, '每步 30 秒'], [60, '每步 60 秒']];
 
 const S = {
@@ -31,14 +36,16 @@ const S = {
   modalKey: null, modalId: null, modalHidden: false, rulesKey: null,
   deadlineAt: null, tableSize: 600, logOpen: false, phone: false,
   prefs: Object.assign({ autoWin: false, noCall: false, sound: true, nums: false }, safeJSON(localStorage.getItem('mj_prefs'))),
-  rules: { variant: 'jp4', options: { length: 'east', timer: 0, red: true, base: 300, tai: 100 } },
+  rules: { variant: 'jp4', options: { length: 'east', timer: 0, red: true, base: 300, tai: 100, charleston: 'full', minval: 0 } },
+  chSel: [], chKey: null,
 };
 
 /* ------------------------------------------------------------------ tiles */
 function tileName(t) {
   const n = +t[0], s = t[1];
   if (s === 'z') return HONOR[n - 1];
-  if (s === 'f') return FLOWER[n - 1];
+  if (s === 'f') return n === 9 ? '花' : FLOWER[n - 1];
+  if (s === 'j') return '百搭';
   return (n === 0 ? '赤五' : NUM_CN[n - 1]) + SUIT_CN[s];
 }
 const kindCode = t => (t && t[0] === '0') ? '5' + t[1] : t;
@@ -270,14 +277,19 @@ function rulesFormHTML(r) {
     `<option value="${v}" ${String(v) === String(val) ? 'selected' : ''}>${l}</option>`).join('')}</select>`;
   const row = (label, inner) => `<div class="rule-row"><label>${label}</label>${inner}</div>`;
   let h = '<div class="variant-cards">';
+  const ICON = { jp4: '0m', jp3: '4z', tw4: '1f', am4: '1j' };
   for (const [k, v] of Object.entries(VARIANTS)) {
-    h += `<div class="vcard ${k === r.variant ? 'on' : ''}" data-variant="${k}"><b>${v.label}</b><span>${v.desc}</span></div>`;
+    h += `<div class="vcard ${k === r.variant ? 'on' : ''}" data-variant="${k}"><div class="vicon">${tileHTML(ICON[k])}</div>` +
+      `<div><b>${v.label}</b><span>${v.desc}</span></div></div>`;
   }
   h += '</div>';
   h += row('局數', sel('length', LENGTHS[fam], r.options.length));
   h += row('思考時間', sel('timer', TIMERS, r.options.timer));
   if (fam === 'jp') {
     h += row('赤寶牌', `<input type="checkbox" data-opt="red" ${r.options.red ? 'checked' : ''}>`);
+  } else if (fam === 'am') {
+    h += row('換牌', sel('charleston', CHARLESTONS, r.options.charleston || 'full'));
+    h += row('最低胡牌分', sel('minval', MINVALS, r.options.minval || 0));
   } else {
     h += row('底／每台', `<div class="pair"><input type="number" data-opt="base" min="0" step="10" value="${r.options.base}">` +
       `<span>／</span><input type="number" data-opt="tai" min="0" step="10" value="${r.options.tai}"></div>`);
@@ -298,7 +310,7 @@ function bindRulesForm(el, onChange) {
     const f = e.target.closest('[data-opt]');
     if (!f) return;
     const k = f.dataset.opt;
-    S.rules.options[k] = f.type === 'checkbox' ? f.checked : (k === 'length' ? f.value : Number(f.value) || 0);
+    S.rules.options[k] = f.type === 'checkbox' ? f.checked : (['length', 'charleston'].includes(k) ? f.value : Number(f.value) || 0);
     onChange();
   });
 }
@@ -307,7 +319,10 @@ function rulesSummaryHTML(d) {
   const o = d.options, fam = VARIANTS[d.variant].family;
   const chips = [d.variant_label, d.length_label, TIMERS.find(t => t[0] === o.timer)?.[1] || `每步 ${o.timer} 秒`];
   if (fam === 'jp') chips.push(o.red ? '有赤寶牌' : '無赤寶牌');
-  else chips.push(`底 ${o.base}／每台 ${o.tai}`);
+  else if (fam === 'am') {
+    chips.push('換牌：' + (CHARLESTONS.find(c => c[0] === o.charleston) || CHARLESTONS[0])[1]);
+    chips.push('最低胡牌分：' + (MINVALS.find(c => c[0] === Number(o.minval)) || MINVALS[0])[1]);
+  } else chips.push(`底 ${o.base}／每台 ${o.tai}`);
   return `<div class="rules-summary">${chips.map(c => `<span class="chip">${esc(c)}</span>`).join('')}</div>`;
 }
 
@@ -321,13 +336,15 @@ function render() {
 function renderLobby(d) {
   showScreen('lobby');
   S.seenSeq = null;
-  $('#lb-code').textContent = d.room;
+  const codeHTML = [...d.room].map(c => `<span>${esc(c)}</span>`).join('');
+  if ($('#lb-code').innerHTML !== codeHTML) $('#lb-code').innerHTML = codeHTML;
   renderInvite();
   let h = '';
   for (let i = 0; i < d.capacity; i++) {
     const m = d.members[i];
     if (!m) { h += '<div class="seat empty">等待玩家加入…</div>'; continue; }
-    h += `<div class="seat"><span class="dot ${m.online ? '' : 'off'}"></span><span class="nm">${esc(m.name)}</span>` +
+    h += `<div class="seat"><span class="av" style="--h:${hueOf(m.name)}">${esc([...m.name][0] || '?')}</span>` +
+      `<span class="dot ${m.online ? '' : 'off'}"></span><span class="nm">${esc(m.name)}</span>` +
       (m.host ? '<span class="tag">房主</span>' : '') + (i === d.me ? '<span class="tag">你</span>' : '') +
       (d.is_host && i !== d.me ? `<button class="btn kick" data-kick="${i}">請離開</button>` : '') + '</div>';
   }
@@ -355,6 +372,12 @@ function renderLobby(d) {
   a += '<button class="btn ghost" data-leave style="margin-left:auto">離開房間</button>';
   $('#lb-actions').innerHTML = a;
   renderChat($('#lb-chat'), d.chat);
+}
+
+function hueOf(name) {
+  let h = 0;
+  for (const c of String(name)) h = (h * 31 + c.codePointAt(0)) % 360;
+  return h;
 }
 
 function renderChat(el, chat) {
@@ -417,8 +440,8 @@ function layout() {
   let size = Math.min((H - topH - handH - 6) / 0.93, W - 16);
   size = Math.max(240, Math.floor(size));
   const fam = g ? g.family : 'jp';
-  const pw = size * (fam === 'tw' ? 0.041 : 0.05);
-  const C = pw * (fam === 'tw' ? 8 : 6);
+  const pw = size * (fam === 'jp' ? 0.05 : 0.041);
+  const C = pw * (fam === 'jp' ? 6 : 8);
   const tagH = C * 0.17;
   setVars({
     topH, S: size, C, pw, ow: size * 0.034, hw, tagH, handH, overlap: Math.round(size * 0.07),
@@ -426,6 +449,8 @@ function layout() {
     panelW: 0, safeL: 0, safeR: 0, safeB: 0,
   });
   S.tableSize = size;
+  S.tableW = size;
+  S.topH = topH;
   S.ohandFit = { top: size * 0.72, side: size * 0.72, cap: size * 0.034 };
   S.wideLog = (W - size) / 2 > 270 && H >= 560;
 }
@@ -433,7 +458,7 @@ function layout() {
 function layoutPhone(g, W, H) {
   const ins = safeInsets();
   const fam = g ? g.family : 'jp';
-  const cols = fam === 'tw' ? 8 : 6;
+  const cols = fam === 'jp' ? 6 : 8;
   // my hand: as big as the width allows, but keep most of the height for the table
   let hw = Math.min((W - ins.l - ins.r - 12) / handUnits(g), Math.max(30, Math.min(46, H * 0.125)));
   hw = Math.max(20, hw);
@@ -460,6 +485,7 @@ function layoutPhone(g, W, H) {
     panelW, safeL: ins.l, safeR: ins.r, safeB: padB,
   });
   S.tableSize = Math.min(TW, TH);
+  S.tableW = TW;
   // opponents' hands must leave room for the name badges in the table corners
   S.ohandFit = { top: TW - 2 * 86, side: TH - 2 * 46, cap: pw * 0.8 };
   S.wideLog = false;
@@ -475,6 +501,16 @@ function validateSelection(g) {
     if (t !== S.sel.t) S.sel = null;
   }
   if (S.riichiMode && !(myTurn && o.riichi)) S.riichiMode = false;
+  // Charleston: the picked tiles stay picked until the step changes
+  const c = g.charleston;
+  const chKey = c ? JSON.stringify([c.step, c.label, c.done, g.hand.length]) : null;
+  if (chKey !== S.chKey) { S.chKey = chKey; S.chSel = []; }
+  S.chSel = S.chSel.filter(x => g.hand[+x.key.slice(1)] === x.t);
+}
+
+function chPicking(g) {
+  const o = g.options;
+  return !!(o && o.kind === 'charleston' && o.need);
 }
 
 function renderGame(d) {
@@ -482,6 +518,7 @@ function renderGame(d) {
   showScreen('game');
   $('#tb-code').textContent = d.room;
   $('#tb-variant').textContent = `${d.variant_label}・${d.length_label}`;
+  guideButton();
   validateSelection(g);
   layout();
   renderTable(d, g);
@@ -503,6 +540,7 @@ function renderTable(d, g) {
   let h = '<div class="center-box"><div class="cb-info">';
   h += `<div class="cb-round">${esc(g.round_label)}</div>`;
   if (g.family === 'jp') h += `<div>${g.honba} 本場・供託 ${g.sticks}</div>`;
+  else if (g.family === 'am') h += `<div>${g.minval ? `最低 ${g.minval} 分` : '不限分數'}</div>`;
   else if (g.renchan) h += `<div>連莊 ${g.renchan}</div>`;
   h += `<div class="cb-remain">餘 <b>${g.remaining}</b> 張</div>`;
   if (g.family === 'jp') {
@@ -525,7 +563,8 @@ function renderTable(d, g) {
     if (pos !== 'bottom') {
       const m = d.members[p.seat] || {};
       h += `<div class="badge b-${pos} ${isTurn ? 'turn' : ''}"><div class="bn"><span class="on ${m.online ? '' : 'off'}"></span>${esc(p.name)}</div>` +
-        `<div class="bs">${WIND[p.wind]}${p.dealer ? '・莊' : ''}${p.riichi ? '・立直' : ''}</div></div>`;
+        `<div class="bs">${WIND[p.wind]}${p.dealer ? '・莊' : ''}${p.riichi ? '・立直' : ''}` +
+        `${p.ch_done === false ? '<span class="think">・選牌中</span>' : p.ch_done ? '・✓' : ''}</div></div>`;
     }
   }
   h += '<div id="callout-layer"></div>';
@@ -536,7 +575,7 @@ function renderTable(d, g) {
 }
 
 function pondHTML(p, g) {
-  const cols = g.family === 'tw' ? 8 : 6;
+  const cols = g.family === 'jp' ? 6 : 8;
   const last = g.last && g.last[0] === p.seat ? g.last[1] : -1;
   const rows = [];
   let cur = [];
@@ -577,12 +616,18 @@ function renderHand(d, g) {
   const myTurn = !!(o && o.kind === 'turn');
   const allowed = new Set(myTurn ? (S.riichiMode ? (o.riichi || []) : o.allowed) : []);
   const hints = (g.hints && g.hints.discard) || {};
+  const spare = new Set((g.family === 'am' && g.hints && g.hints.spare) || []);
+  const picking = chPicking(g);
+  const recv = {};
+  for (const t of g.received || []) recv[t] = (recv[t] || 0) + 1;
   const me = g.players[g.me];
   const one = (t, key) => {
     const cls = ['htile'];
-    if (myTurn && allowed.has(t)) cls.push('can');
+    if ((myTurn && allowed.has(t)) || (picking && t !== '1j')) cls.push('can');
     if (myTurn && hints[kindCode(t)]) cls.push('tenpai');
-    if (S.sel && S.sel.key === key) cls.push('sel');
+    if (spare.has(t)) cls.push('spare');
+    if (recv[t]) { recv[t]--; cls.push('recv'); }
+    if ((S.sel && S.sel.key === key) || S.chSel.some(x => x.key === key)) cls.push('sel');
     return tileHTML(t, cls.join(' '), `data-key="${key}" data-t="${t}"`);
   };
   let h = g.hand.map((t, i) => one(t, 'h' + i)).join('');
@@ -594,14 +639,19 @@ function renderHand(d, g) {
     h += '</div>';
   }
   el.innerHTML = h;
-  el.className = (myTurn ? 'myturn' : '') + (S.riichiMode ? ' riichi-mode' : '');
+  el.className = (myTurn || picking ? 'myturn' : '') + (S.riichiMode ? ' riichi-mode' : '');
 }
 
 function renderStatus(d, g) {
   const me = g.players[g.me];
   const o = g.options;
   let msg = '', go = false;
-  if (g.phase === 'playing') {
+  if (g.phase === 'playing' && g.stage === 'charleston' && g.charleston) {
+    const c = g.charleston;
+    go = !c.done;
+    msg = c.done ? `等其他人決定（還有 ${c.waiting} 人）…` :
+      esc(c.label) + (c.need ? `　已選 ${S.chSel.length}／${c.need}` : '');
+  } else if (g.phase === 'playing') {
     if (o && o.kind === 'turn') {
       go = true;
       msg = S.riichiMode ? '選一張亮起的牌宣告立直' : (me.riichi ? '立直中' : '輪到你：點牌選取，再點一次打出');
@@ -634,12 +684,36 @@ function seqHTML(two, called) {
 function renderActions(d, g) {
   const el = $('#actions');
   const o = g.phase === 'playing' ? g.options : null;
-  const key = JSON.stringify([o, S.riichiMode]);
+  const key = JSON.stringify([o, S.riichiMode, S.chSel.length]);
   if (key === S.actionsKey) return;
   S.actionsKey = key;
   const b = (act, label, cls) => `<button class="abtn ${cls}" data-act="${act}">${label}</button>`;
   let h = '';
-  if (o) {
+  if (o && g.family === 'am') {
+    if (o.kind === 'charleston') {
+      if (o.step === 'vote') {
+        h += b('vote:1', '再換一輪', 'pon') + b('vote:0', '不換了', 'pass');
+      } else if (o.step === 'cvote') {
+        for (let n = 0; n <= o.max; n++) h += b('cour:' + n, n ? `換 ${n} 張` : '不換', n ? 'chi' : 'pass');
+      } else {
+        const n = S.chSel.length;
+        h += b('suggest', '幫我選', 'pass');
+        h += `<button class="abtn pon" data-act="passsel" ${n === o.need ? '' : 'disabled'}>傳出 ${n}/${o.need}</button>`;
+      }
+    } else if (o.kind === 'turn') {
+      if (o.mahjong) h += b('mahjong', '胡！', 'win');
+      (o.swaps || []).forEach((x, i) => {
+        const who = x.seat === g.me ? '' : `<small>${esc(g.players[x.seat].name)}</small>`;
+        h += b('swap:' + i, `換百搭${tileHTML(x.tile)}${who}`, 'kan');
+      });
+    } else if (o.kind === 'call') {
+      const who = g.players[o.from].name;
+      h += `<div class="call-info">${esc(who)} 打出 ${tileHTML(o.tile)}</div>`;
+      if (o.mahjong) h += b('mahjong', '胡', 'win');
+      for (const sz of o.expose || []) h += b('expose:' + sz, EXPOSE[sz][0], EXPOSE[sz][1]);
+      h += b('pass', '過', 'pass');
+    }
+  } else if (o) {
     const tw = g.family === 'tw';
     if (o.kind === 'turn') {
       if (o.tsumo) h += b('tsumo', '自摸', 'win');
@@ -671,7 +745,9 @@ function renderHint(g) {
   const myTurn = !!(o && o.kind === 'turn');
   const hints = g.hints || {};
   let h = '';
-  if (g.phase === 'playing') {
+  if (g.family === 'am') {
+    if (g.phase === 'playing') h = amHintHTML(g);
+  } else if (g.phase === 'playing') {
     if (myTurn && S.sel) {
       const w = (hints.discard || {})[kindCode(S.sel.t)];
       h = `<div class="hrow">打 ${tileHTML(S.sel.t)} ` + (w ? `→ 聽 ${waitsHTML(w)}` : '<span class="note">打出後還沒聽牌</span>') + '</div>';
@@ -694,14 +770,54 @@ function renderHint(g) {
   }
   box.innerHTML = h;
   box.classList.toggle('hidden', !h);
+  const am = g.family === 'am';
+  const big = !!(am && h && S.amHintBig && !amRoomy());
+  box.classList.toggle('am', am);
+  box.classList.toggle('tap', am && !amRoomy());
+  box.classList.toggle('big', big);
+  const reset = { top: '', bottom: '', left: '', right: '', maxHeight: '', maxWidth: '', width: '' };
+  const side = (innerWidth - (S.tableW || 0)) / 2;
   // Phones: the hint sits in the left strip right under my status and may not grow over it.
-  if (S.phone && h) {
+  if (big && S.phone) {
+    const pw = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--panelW')) || 0;
+    Object.assign(box.style, reset, { top: '8px', bottom: 'auto', left: Math.max(4, pw - 40) + 'px', right: Math.max(4, pw - 40) + 'px', maxWidth: 'none' });
+  } else if (big) {
+    const w = Math.min(470, innerWidth - 20);
+    Object.assign(box.style, reset, { top: (S.topH || 44) + 12 + 'px', bottom: 'auto', left: (innerWidth - w) / 2 + 'px', width: w + 'px', maxWidth: 'none' });
+  } else if (S.phone && h) {
     const top = $('#mystatus').getBoundingClientRect().bottom + 6;
     const handH = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--handH')) || 0;
-    Object.assign(box.style, { top: top + 'px', bottom: 'auto', maxHeight: Math.max(40, innerHeight - handH - 4 - top) + 'px' });
+    Object.assign(box.style, reset, { top: top + 'px', bottom: 'auto', maxHeight: Math.max(40, innerHeight - handH - 4 - top) + 'px' });
+  } else if (g.family === 'am' && h && side >= 330) {
+    // American hints stay up all hand: use the empty strip right of the table
+    Object.assign(box.style, reset, { left: 'auto', right: '12px', top: (S.topH || 44) + 12 + 'px', bottom: 'auto', maxWidth: Math.min(420, side - 24) + 'px' });
   } else {
-    Object.assign(box.style, { top: '', bottom: '', maxHeight: '' });
+    Object.assign(box.style, reset);
   }
+}
+
+// Desktop with room beside the table shows the American hints in full; phones and narrow
+// windows show only the hand names, and a tap opens the tiles over the table.
+const amRoomy = () => !S.phone && (innerWidth - (S.tableW || 0)) / 2 >= 330;
+
+function amHintHTML(g) {
+  const hints = g.hints || {};
+  const roomy = amRoomy();
+  const all = hints.cands || [];
+  if (!all.length) return '<div class="hrow note">目前的牌湊不出卡上的牌型（打開「卡」看看）</div>';
+  if (!roomy && !S.amHintBig) {
+    return '<div class="am-ht">最接近的牌型 <span class="note">點我看牌</span></div>' + all.slice(0, 2).map(c =>
+      `<div class="am-ct"><b>#${esc(c.id)} ${esc(c.name)}</b>${c.need === 0 ? '<span class="need ok">可以胡！</span>' : `<span class="need">差 ${c.need}</span>`}</div>`).join('');
+  }
+  const cands = all.slice(0, 3);
+  let h = '<div class="am-ht">最接近的牌型<span class="note">　淡色＝還缺的牌' + (roomy ? '' : '・點一下收起') + '</span></div>';
+  for (const c of cands) {
+    const need = c.need === 0 ? '<span class="need ok">可以胡！</span>' : `<span class="need">差 ${c.need} 張</span>`;
+    h += `<div class="am-cand"><div class="am-ct"><b>#${esc(c.id)} ${esc(c.name)}</b><span class="v">${c.value} 分${c.concealed ? '・門清' : ''}</span>${need}</div>` +
+      `<div class="am-slots">${c.groups.map(gp => `<span class="g-grp">${gp.map(([t, st]) => tileHTML(t, 'st-' + st)).join('')}</span>`).join('')}</div></div>`;
+  }
+  if ((hints.spare || []).length) h += '<div class="note">手牌上有橘點的牌，第一個牌型用不到</div>';
+  return h;
 }
 
 function applyMatches() {
@@ -744,15 +860,16 @@ function handleEvents(g) {
   const evs = g.events || [];
   const maxSeq = evs.length ? evs[evs.length - 1].seq : 0;
   if (S.seenSeq === null || maxSeq < S.seenSeq) { S.seenSeq = maxSeq; return; }
-  const tw = g.family === 'tw';
-  const T = { pon: '碰', chi: '吃', kan: '槓', riichi: '立直', kita: '拔北', flower: '補花',
-              ron: tw ? '胡！' : '榮和！', tsumo: '自摸！', draw: '流局' };
+  const plain = g.family !== 'jp';
+  const T = { pon: '碰', chi: '吃', kan: '槓', riichi: '立直', kita: '拔北', flower: '補花', quint: '五同',
+              swap: '換百搭', pass3: '換牌',
+              ron: plain ? '胡！' : '榮和！', tsumo: '自摸！', draw: '流局' };
   for (const ev of evs) {
     if (ev.seq <= S.seenSeq) continue;
     S.seenSeq = ev.seq;
     const text = T[ev.type];
     if (!text) continue;
-    const pos = ev.type === 'draw' ? 'center' : posOf(g, ev.seat);
+    const pos = ['draw', 'pass3'].includes(ev.type) ? 'center' : posOf(g, ev.seat);
     showCallout(text, pos, ['ron', 'tsumo', 'riichi'].includes(ev.type));
   }
 }
@@ -761,17 +878,19 @@ function promptKey(g) {
   const o = g.options;
   if (!o || g.phase !== 'playing') return null;
   const last = g.events.length ? g.events[g.events.length - 1].seq : 0;
-  return [g.stage, g.turn, g.remaining, o.kind, o.tile || '', last].join('|');
+  return [g.stage, g.turn, g.remaining, o.kind, o.tile || '', o.step || '', last].join('|');
 }
 
 function handleAuto(g) {
   const o = g.options, key = promptKey(g);
   if (!key || key === S.autoKey) return;
+  const am = g.family === 'am';
   if (o.kind === 'call') {
-    if (S.prefs.autoWin && o.ron) { S.autoKey = key; act({ type: 'ron' }); }
-    else if (S.prefs.noCall && !o.ron) { S.autoKey = key; act({ type: 'pass' }); }
-  } else if (o.kind === 'turn' && o.tsumo && S.prefs.autoWin) {
-    S.autoKey = key; act({ type: 'tsumo' });
+    const win = o.ron || o.mahjong;
+    if (S.prefs.autoWin && win) { S.autoKey = key; act({ type: am ? 'mahjong' : 'ron' }); }
+    else if (S.prefs.noCall && !win) { S.autoKey = key; act({ type: 'pass' }); }
+  } else if (o.kind === 'turn' && (o.tsumo || o.mahjong) && S.prefs.autoWin) {
+    S.autoKey = key; act({ type: am ? 'mahjong' : 'tsumo' });
   }
 }
 
@@ -818,18 +937,25 @@ function renderModal(d, g) {
 }
 
 function resultHTML(d, g) {
-  const r = g.result, tw = g.family === 'tw';
+  const r = g.result, tw = g.family !== 'jp';
   const tag = r.type === 'win' ? (r.wins[0].tsumo ? '自摸' : (tw ? '胡牌' : '榮和')) : '流局';
   let h = `<div class="modal-card"><h2>${esc(r.title)}<span class="tag">${tag}</span></h2>`;
   if (r.type === 'win') {
     for (const w of r.wins) {
       h += '<div class="res-win">';
       h += `<div class="res-head"><b>${esc(w.name)}</b>　${w.tsumo ? '自摸' : `${tw ? '胡' : '榮和'}　（放槍：${esc(r.names[w.from])}）`}</div>`;
-      h += `<div class="res-hand">${w.hand.map(t => tileHTML(t)).join('')}<div class="gap"></div>${tileHTML(w.win_tile, 'win')}` +
+      if (w.arranged) {
+        let marked = false;
+        h += `<div class="res-hand am-arr">${w.arranged.map(gp => `<span class="g-grp">${gp.map(t => {
+          const m = !marked && t === w.win_tile;
+          if (m) marked = true;
+          return tileHTML(t, m ? 'win' : '');
+        }).join('')}</span>`).join('')}</div>`;
+      } else h += `<div class="res-hand">${w.hand.map(t => tileHTML(t)).join('')}<div class="gap"></div>${tileHTML(w.win_tile, 'win')}` +
         w.melds.map(meldHTML).join('') +
         (w.flowers.length ? `<div class="gap"></div>${w.flowers.map(f => tileHTML(f)).join('')}` : '') +
         (w.kita ? `<div class="gap"></div><span class="chip" style="background:#eee">北×${w.kita}</span>` : '') + '</div>';
-      if (!tw) {
+      if (g.family === 'jp') {
         h += `<div class="res-dora">寶牌指示 ${r.dora.map(t => tileHTML(t)).join('')}` +
           (w.riichi && r.ura && r.ura.length ? `　裏寶牌指示 ${r.ura.map(t => tileHTML(t)).join('')}` : '') + '</div>';
       }
@@ -839,7 +965,8 @@ function resultHTML(d, g) {
     }
   } else {
     h += '<div class="res-win">';
-    if (tw) h += '<p>牌摸完了，這局流局，莊家連莊。</p>';
+    if (g.family === 'am') h += '<p>牌摸完了，這局不算分，換下一家當莊。</p>';
+    else if (tw) h += '<p>牌摸完了，這局流局，莊家連莊。</p>';
     else {
       h += r.tenpai.length ? `<p>聽牌：${r.tenpai.map(s => esc(r.names[s])).join('、')}</p>` : '<p>全員未聽牌（莊家下莊）</p>';
       for (const s of r.tenpai) {
@@ -877,6 +1004,37 @@ function finalHTML(d, g) {
   return h + '</div></div></div>';
 }
 
+/* ------------------------------------------------------------------ reference pages */
+function currentFamily() {
+  const d = S.data;
+  if (d && d.game) return d.game.family;
+  if (d && d.variant && VARIANTS[d.variant]) return VARIANTS[d.variant].family;
+  return VARIANTS[S.rules.variant].family;
+}
+
+function openGuide(family, retried) {
+  const d = S.data;
+  const opts = (d && d.game && d.game.opts) || (d && d.options) || S.rules.options;
+  family = family || currentFamily();
+  const box = $('#guide');
+  const scroll = box.dataset.family === family ? ($('.g-body', box) || {}).scrollTop || 0 : 0;
+  box.dataset.family = family;
+  box.innerHTML = Guide.html(family, { card: S.info && S.info.am_card, minval: Number(opts.minval) || 0 });
+  box.classList.remove('hidden');
+  const body = $('.g-body', box);
+  if (body) body.scrollTop = scroll;
+  if (family === 'am' && !(S.info && S.info.am_card) && !retried) {
+    loadInfo().then(() => { if (!box.classList.contains('hidden') && box.dataset.family === 'am') openGuide('am', true); });
+  }
+}
+
+function guideButton() {
+  const fam = currentFamily();
+  const [label, title] = { jp: ['役', '役種表'], tw: ['台', '台數表'], am: ['卡', '美麻牌型卡'] }[fam] || ['役', '役種表'];
+  const b = $('#btn-guide');
+  if (b.textContent !== label) { b.textContent = label; b.title = title; }
+}
+
 /* ------------------------------------------------------------------ input */
 async function discard(t, drawn) {
   if (S.busy) return;
@@ -908,6 +1066,16 @@ function onHandClick(e, dbl) {
   if (!el || !g) return;
   const key = el.dataset.key, t = el.dataset.t;
   const o = g.options;
+  if (chPicking(g)) {
+    if (dbl) return;
+    if (t === '1j') { toast('百搭不能傳出'); return; }
+    const i = S.chSel.findIndex(x => x.key === key);
+    if (i >= 0) S.chSel.splice(i, 1);
+    else if (S.chSel.length >= o.need) { toast(`只要選 ${o.need} 張，先點一下已選的牌取消`); return; }
+    else S.chSel.push({ key, t });
+    rerenderLocal();
+    return;
+  }
   const myTurn = !!(o && o.kind === 'turn');
   const can = el.classList.contains('can');
   if (myTurn && can && (dbl || (S.sel && S.sel.key === key))) {
@@ -929,8 +1097,30 @@ function onActionClick(e) {
   const a = btn.dataset.act, o = g.options || {};
   if (a === 'riichi') { S.riichiMode = true; S.sel = null; rerenderLocal(); toast('選一張亮起的牌打出就會立直'); return; }
   if (a === 'riichi-cancel') { S.riichiMode = false; rerenderLocal(); return; }
+  if (a === 'suggest') {
+    const spare = (g.hints && g.hints.spare) || [];
+    const pick = [];
+    g.hand.forEach((t, i) => { if (pick.length < o.need && spare.includes(t)) pick.push({ key: 'h' + i, t }); });
+    g.hand.forEach((t, i) => {   // not enough spare tiles: add the loneliest remaining ones
+      if (pick.length < o.need && t !== '1j' && !pick.some(x => x.key === 'h' + i) &&
+          g.hand.filter(x => x === t).length === 1) pick.push({ key: 'h' + i, t });
+    });
+    S.chSel = pick.slice(0, o.need);
+    rerenderLocal();
+    return;
+  }
   let action = null;
-  if (a === 'tsumo') action = { type: 'tsumo' };
+  if (a === 'passsel') {
+    if (S.chSel.length !== o.need) return;
+    action = { type: 'pass_tiles', tiles: S.chSel.map(x => x.t) };
+    S.chSel = [];
+  }
+  else if (a.startsWith('vote:')) action = { type: 'vote', yes: a === 'vote:1' };
+  else if (a.startsWith('cour:')) action = { type: 'courtesy', n: +a.slice(5) };
+  else if (a === 'mahjong') action = { type: 'mahjong' };
+  else if (a.startsWith('swap:')) { const x = o.swaps[+a.slice(5)]; action = { type: 'swap', seat: x.seat, meld: x.meld }; }
+  else if (a.startsWith('expose:')) action = { type: 'expose', size: +a.slice(7) };
+  else if (a === 'tsumo') action = { type: 'tsumo' };
   else if (a.startsWith('kan:')) action = { type: 'kan', tile: o.kan[+a.slice(4)].tile };
   else if (a === 'kita') action = { type: 'kita' };
   else if (a === 'ron') action = { type: 'ron' };
@@ -1038,6 +1228,12 @@ function init() {
   $('#myhand').addEventListener('click', e => onHandClick(e, false));
   $('#myhand').addEventListener('dblclick', e => onHandClick(e, true));
   $('#actions').addEventListener('click', onActionClick);
+  $('#hintbox').addEventListener('click', () => {
+    const g = S.data && S.data.game;
+    if (!g || g.family !== 'am' || amRoomy()) return;
+    S.amHintBig = !S.amHintBig;
+    renderHint(g);
+  });
   document.querySelectorAll('[data-pref]').forEach(inp => {
     inp.checked = !!S.prefs[inp.dataset.pref];
     inp.addEventListener('change', () => {
@@ -1057,9 +1253,17 @@ function init() {
     S.logOpen = collapsed ? 'open' : 'closed';
     if (S.data && S.data.game) renderLog(S.data, S.data.game);
   };
-  $('#btn-exit').onclick = () => {
+  $('#btn-exit').onclick = $('#btn-exit2').onclick = () => {
+    toggleMenu(false);
     if (confirm('要離開牌桌嗎？\n之後用同一個暱稱、同一個房號加入，就能拿回座位。')) clearSession();
   };
+  $('#btn-guide').onclick = () => openGuide();
+  document.addEventListener('click', e => { if (e.target.closest('[data-open-guide]')) openGuide(); });
+  $('#guide').addEventListener('click', e => {
+    const tab = e.target.closest('[data-guide]');
+    if (tab) return openGuide(tab.dataset.guide);
+    if (e.target.closest('[data-close-guide]') || e.target.id === 'guide') $('#guide').classList.add('hidden');
+  });
   $('#modal').addEventListener('click', e => {
     if (e.target.closest('[data-ready]')) act({ type: 'ready' });
     if (e.target.closest('[data-hide-modal]')) { S.modalHidden = true; render(); }
@@ -1078,7 +1282,11 @@ function init() {
   document.addEventListener('fullscreenchange', fsLabel);
   document.addEventListener('webkitfullscreenchange', fsLabel);
   document.addEventListener('keydown', e => {
-    if (e.key === 'Escape') { S.sel = null; S.riichiMode = false; rerenderLocal(); }
+    if (e.key === 'Escape') {
+      $('#guide').classList.add('hidden');
+      $('#help').classList.add('hidden');
+      S.sel = null; S.riichiMode = false; rerenderLocal();
+    }
   });
   document.addEventListener('pointerdown', () => {
     if (!audioCtx) { try { audioCtx = new (window.AudioContext || window.webkitAudioContext)(); } catch { /* no audio */ } }

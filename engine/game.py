@@ -7,6 +7,7 @@ other players' hands and the wall.
 import random
 import time
 
+from . import american
 from . import riichi_score as jps
 from . import taiwan_score as tws
 from .agari import is_complete, waits as agari_waits
@@ -18,11 +19,13 @@ VARIANTS = {
     'jp4': {'family': 'jp', 'n': 4, 'label': '日本麻將・四人'},
     'jp3': {'family': 'jp', 'n': 3, 'label': '日本麻將・三人'},
     'tw4': {'family': 'tw', 'n': 4, 'label': '台灣麻將・十六張'},
+    'am4': {'family': 'am', 'n': 4, 'label': '美國麻將'},
 }
 
 LENGTHS = {
     'jp': {'one': ('單局', 0), 'east': ('東風戰', 1), 'south': ('半莊戰', 2)},
     'tw': {'one': ('單局', 0), 'east': ('一圈（東風）', 1), 'south': ('兩圈', 2), 'full': ('一將（四圈）', 4)},
+    'am': american.LENGTHS,
 }
 
 DEFAULT_OPTS = {
@@ -31,7 +34,15 @@ DEFAULT_OPTS = {
     'red': True,         # jp: red fives
     'base': 300,         # tw: 底
     'tai': 100,          # tw: per 台
+    'charleston': 'full',  # am: full / one / none
+    'minval': 0,         # am: lowest hand value that may win
 }
+
+
+def create_game(variant, names, options=None, seed=None):
+    if variant in VARIANTS and VARIANTS[variant]['family'] == 'am':
+        return american.AmericanGame(variant, names, options, seed)
+    return Game(variant, names, options, seed)
 
 
 class GameError(Exception):

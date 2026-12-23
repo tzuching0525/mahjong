@@ -14,7 +14,7 @@
     <header class="home-title">
       <div class="title-tiles" id="title-tiles"></div>
       <h1>麻將 PvP</h1>
-      <p>和朋友在瀏覽器裡一起打麻將 ── 日本麻將（三人／四人）・台灣十六張</p>
+      <p>和朋友在瀏覽器裡一起打麻將 ── 日本麻將（三人／四人）・台灣十六張・美國麻將</p>
     </header>
 
     <div class="card name-card">
@@ -36,6 +36,7 @@
       </div>
     </div>
     <p class="muted small center">第一次玩？進到牌桌後按右上角的「？」看操作說明。</p>
+    <p class="center"><button class="btn ghost" data-open-guide>📖 役種表・台數表・美麻牌型卡</button></p>
   </div>
 </section>
 
@@ -56,7 +57,7 @@
       </div>
       <h3>玩家</h3>
       <div id="lb-seats" class="seats"></div>
-      <h3>規則</h3>
+      <h3 class="h-row">規則 <button class="btn ghost mini" data-open-guide>📖 役種／牌型</button></h3>
       <div id="lb-rules"></div>
       <div id="lb-actions" class="lobby-actions"></div>
     </div>
@@ -87,8 +88,10 @@
         <label class="toggle" title="輪到你時發出提示音"><input type="checkbox" data-pref="sound"><span>音效</span></label>
         <label class="toggle" title="在筒子、條子的角落顯示數字，新手比較好認"><input type="checkbox" data-pref="nums"><span>牌面數字</span></label>
         <button id="btn-full" class="btn phone-only hidden" type="button">全螢幕</button>
+        <button id="btn-exit2" class="btn phone-only" type="button">離開牌桌</button>
       </div>
       <button id="btn-menu" class="icon-btn phone-only" title="設定">⚙</button>
+      <button id="btn-guide" class="icon-btn guide-btn" title="役種表">役</button>
       <button id="btn-log" class="icon-btn" title="紀錄與聊天">☰</button>
       <button id="btn-help" class="icon-btn" title="操作說明">？</button>
       <button id="btn-exit" class="icon-btn" title="離開">⎋</button>
@@ -136,10 +139,14 @@
     <ul class="small">
       <li><b>日本麻將：</b>需要至少一個役才能胡。有振聽、食替限制、赤寶牌、裏寶牌、一發、槓寶牌。三人麻將去掉 2～8 萬、不能吃、北可以「拔北」當寶牌，自摸時少一家付（自摸損）。</li>
       <li><b>台灣麻將：</b>16 張，5 組＋1 對胡牌；摸到花自動補花。只有離放槍者最近的一家能胡（截胡）。結算：底＋台數×每台；莊家台與連莊台只在莊家跟對方之間計算。流局莊家連莊。</li>
+      <li><b>美國麻將：</b>14 張，只能照<b>牌型卡</b>上的牌型胡（牌桌右上角的「卡」）；沒有吃，只能碰、槓、五同。開局先<b>換牌</b>：第一輪必換（右家→對家→左家，各 3 張），大家都同意才換第二輪，最後可以跟對家禮貌換 0～3 張；按「幫我選」會先挑出用不到的牌。<b>百搭</b>能補 3 張以上那一組，不能當單張或對子；桌上亮出的百搭，輪到你時可以用真牌換回來。左邊（或右邊）的「最接近的牌型」會告訴你還差幾張。</li>
     </ul>
+    <p class="small">「役」「台」「卡」按鈕：隨時打開役種表／台數表／美麻牌型卡，看完關掉就回到牌局。</p>
     <button class="btn primary" data-close-help>知道了</button>
   </div>
 </div>
+
+<div id="guide" class="hidden"></div>
 
 <div id="rotate-tip" class="hidden">
   <div>📱↻</div>
@@ -150,6 +157,7 @@
 <div id="toast"></div>
 
 <script src="/tiles.js"></script>
+<script src="/guide.js"></script>
 <script src="/app.js"></script>
 </body>
 </html>

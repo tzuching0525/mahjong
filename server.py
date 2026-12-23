@@ -29,7 +29,8 @@ import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
-from engine.game import DEFAULT_OPTS, LENGTHS, VARIANTS, Game, GameError
+from engine import american
+from engine.game import DEFAULT_OPTS, LENGTHS, VARIANTS, GameError, create_game
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 PUBLIC = os.path.join(ROOT, 'public')
@@ -59,6 +60,9 @@ class ApiError(Exception):
         self.status = status
 
 
+AM_CARD = american.card_public()
+
+
 def clean_name(name):
     name = ' '.join(str(name or '').split())[:12]
     if not name:
@@ -79,6 +83,13 @@ def clean_options(variant, options):
     except (TypeError, ValueError):
         raise ApiError('設定格式錯誤')
     o['red'] = bool(options.get('red', True))
+    if options.get('charleston') in american.CHARLESTON:
+        o['charleston'] = options['charleston']
+    try:
+        mv = int(options.get('minval', 0))
+    except (TypeError, ValueError):
+        mv = 0
+    o['minval'] = mv if mv in american.MINVALS else 0
     return o
 
 
@@ -197,7 +208,7 @@ class Room:
                     raise ApiError('需要 %d 位玩家才能開始' % self.capacity)
                 import random
                 random.shuffle(self.members)
-                self.game = Game(self.variant, [x.name for x in self.members], self.options)
+                self.game = create_game(self.variant, [x.name for x in self.members], self.options)
                 return
             if t == 'rules':
                 if not is_host:
@@ -297,6 +308,7 @@ class Handler(BaseHTTPRequestHandler):
                     'tunnel': TUNNEL['state'], 'public': CLOUD_URL or TUNNEL['url'],
                     'variants': {k: v['label'] for k, v in VARIANTS.items()},
                     'lengths': {f: {k: v[0] for k, v in d.items()} for f, d in LENGTHS.items()},
+                    'am_card': AM_CARD,
                 })
             return self.static(url.path)
         except ApiError as e:

@@ -103,6 +103,31 @@
       `<path d="M14 70 Q30 63 46 70" stroke="${c}" stroke-width="2" fill="none" opacity=".6"/>`;
   }
 
+  // American mahjong: one generic flower (9f) and the joker (1j), both drawn for this game.
+  function anyFlower() {
+    let s = '';
+    for (let i = 0; i < 5; i++) {
+      const a = -Math.PI / 2 + i * 2 * Math.PI / 5;
+      s += `<ellipse cx="${(30 + 10 * Math.cos(a)).toFixed(2)}" cy="${(31 + 10 * Math.sin(a)).toFixed(2)}" rx="8.5" ry="7" ` +
+        `transform="rotate(${(a * 180 / Math.PI + 90).toFixed(1)} ${(30 + 10 * Math.cos(a)).toFixed(2)} ${(31 + 10 * Math.sin(a)).toFixed(2)})" fill="#d94c7a"/>`;
+    }
+    return s + '<circle cx="30" cy="31" r="6.5" fill="#f4c542"/><circle cx="30" cy="31" r="2.6" fill="#b7791f"/>' +
+      '<path d="M30 44 Q27 52 30 58" stroke="#2e7d32" stroke-width="2.2" fill="none"/>' +
+      '<path d="M29 52 Q22 48 19 51 Q24 55 29 53 Z" fill="#2e7d32"/>' +
+      text(30, 77, 17, '#2e7d32', '花');
+  }
+
+  function joker() {
+    const pts = [];
+    for (let i = 0; i < 10; i++) {
+      const r = i % 2 ? 4.2 : 10, a = -Math.PI / 2 + i * Math.PI / 5;
+      pts.push(`${(30 + r * Math.cos(a)).toFixed(2)},${(17 + r * Math.sin(a)).toFixed(2)}`);
+    }
+    return '<rect x="6" y="4" width="48" height="74" rx="7" fill="none" stroke="#7b1fa2" stroke-width="2.4"/>' +
+      `<polygon points="${pts.join(' ')}" fill="#f2b705" stroke="#b7791f" stroke-width="1"/>` +
+      text(30, 50, 23, '#7b1fa2', '百') + text(30, 73, 23, '#c62828', '搭');
+  }
+
   function face(t) {
     if (!t) return '';
     if (cache[t]) return cache[t];
@@ -115,7 +140,8 @@
     else if (s === 'p') inner = pin(n, red);
     else if (s === 's') inner = sou(n, red);
     else if (s === 'z') inner = honor(n);
-    else if (s === 'f') inner = flower(n);
+    else if (s === 'f') inner = n === 9 ? anyFlower() : flower(n);
+    else if (s === 'j') inner = joker();
     cache[t] = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg(inner));
     return cache[t];
   }
