@@ -11,6 +11,13 @@
   --tagH: 30px;
   --handH: 110px;
   --overlap: 0px;
+  /* table geometry (layout() sets these; desktop: a square table with a square center box) */
+  --TW: 600px; --TH: 600px;   /* table width / height */
+  --CX: 180px; --CY: 180px;   /* center box width / height */
+  --pondW: 180px;             /* one pond row: columns x tile width */
+  --pgap: 12px;               /* center box -> pond */
+  --rOff: -40px;              /* riichi stick, from the center box edge */
+  --panelW: 0px; --safeL: 0px; --safeR: 0px; --safeB: 0px;
 }
 * { box-sizing: border-box; }
 html, body {
@@ -19,6 +26,7 @@ html, body {
   color: #f4f1e8;
   font-family: "Noto Sans TC", "Microsoft JhengHei", "PingFang TC", "Heiti TC", system-ui, sans-serif;
   -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;   /* tapping a tile twice must not zoom the page */
 }
 body { user-select: none; -webkit-user-select: none; }
 input, button, select { font: inherit; }
@@ -181,13 +189,13 @@ body.nums .tile[data-n]::after {
   display: flex; align-items: center; justify-content: center;
 }
 #table {
-  position: relative; width: var(--S); height: var(--S); flex: none;
+  position: relative; width: var(--TW); height: var(--TH); flex: none;
   border-radius: 16px;
   background: radial-gradient(circle at 50% 50%, #2b7d54 0%, #1f6143 55%, #184e36 100%);
   box-shadow: 0 0 0 6px #5b3b22, 0 0 0 8px #3c2513, inset 0 0 50px rgba(0,0,0,.45), 0 10px 40px rgba(0,0,0,.5);
 }
 .center-box {
-  position: absolute; left: 50%; top: 50%; width: var(--C); height: var(--C);
+  position: absolute; left: 50%; top: 50%; width: var(--CX); height: var(--CY);
   transform: translate(-50%, -50%); border-radius: 12px;
   background: rgba(0, 0, 0, .38); border: 1px solid rgba(255,255,255,.1);
   display: flex; align-items: center; justify-content: center; text-align: center;
@@ -197,13 +205,21 @@ body.nums .tile[data-n]::after {
 .cb-remain b { font-size: calc(var(--S) * .03); }
 .cb-dora { display: flex; gap: 2px; --w: calc(var(--S) * .03); }
 .cb-dora .tile { margin-bottom: 0; }
-.zone { position: absolute; inset: 0; pointer-events: none; }
+/* Each seat draws its pond and hand as if it sat at the bottom, then the zone is rotated
+   about the table center. Side zones swap width and height so their outer edge lands on
+   the table's left/right edge even when the table is wider than tall. */
+.zone {
+  position: absolute; pointer-events: none; width: var(--ZW); height: var(--ZH);
+  left: calc((var(--TW) - var(--ZW)) / 2); top: calc((var(--TH) - var(--ZH)) / 2);
+}
+.z-bottom, .z-top { --ZW: var(--TW); --ZH: var(--TH); --Coff: var(--CY); --Cw: var(--CX); }
+.z-left, .z-right { --ZW: var(--TH); --ZH: var(--TW); --Coff: var(--CX); --Cw: var(--CY); }
 .z-right { transform: rotate(-90deg); }
 .z-top { transform: rotate(180deg); }
 .z-left { transform: rotate(90deg); }
 .seat-tag {
-  position: absolute; left: 50%; top: calc(50% + var(--C) / 2 - var(--tagH)); transform: translateX(-50%);
-  width: var(--C); height: var(--tagH); display: flex; align-items: center; justify-content: center;
+  position: absolute; left: 50%; top: calc(50% + var(--Coff) / 2 - var(--tagH)); transform: translateX(-50%);
+  width: var(--Cw); height: var(--tagH); display: flex; align-items: center; justify-content: center;
   gap: calc(var(--S) * .012); font-size: calc(var(--S) * .024); border-radius: 0 0 12px 12px;
 }
 .seat-tag .wd { font-weight: 900; font-size: calc(var(--S) * .028); }
@@ -211,14 +227,14 @@ body.nums .tile[data-n]::after {
 .seat-tag .sc { font-variant-numeric: tabular-nums; }
 .seat-tag.turn { background: linear-gradient(to top, rgba(242,193,78,.65), rgba(242,193,78,0)); color: #fff; }
 .riichi-stick {
-  position: absolute; left: 50%; top: calc(50% + var(--C) / 2 - var(--tagH) - var(--S) * .016); transform: translateX(-50%);
-  width: calc(var(--C) * .62); height: calc(var(--S) * .011); background: #fff; border-radius: 99px;
+  position: absolute; left: 50%; top: calc(50% + var(--Coff) / 2 + var(--rOff)); transform: translateX(-50%);
+  width: calc(var(--Cw) * .62); height: calc(var(--S) * .011); background: #fff; border-radius: 99px;
   box-shadow: 0 1px 3px rgba(0,0,0,.4);
 }
 .riichi-stick::after { content: ''; position: absolute; left: 50%; top: 50%; width: calc(var(--S) * .009); height: calc(var(--S) * .009); transform: translate(-50%,-50%); background: #d32f2f; border-radius: 50%; }
 .pond {
-  position: absolute; left: 50%; top: calc(50% + var(--C) / 2 + var(--S) * .02);
-  transform: translateX(-50%); width: var(--C); --w: var(--pw);
+  position: absolute; left: 50%; top: calc(50% + var(--Coff) / 2 + var(--pgap));
+  transform: translateX(-50%); width: var(--pondW); --w: var(--pw);
 }
 .prow { display: flex; align-items: flex-end; }
 .ohand {
@@ -265,7 +281,7 @@ body.nums .tile[data-n]::after {
 #myhand { display: flex; align-items: flex-end; --w: var(--hw); pointer-events: auto; }
 #myhand .htile { cursor: default; transition: transform .1s; }
 #myhand .htile.can { cursor: pointer; }
-#myhand.myturn .htile.can:hover { transform: translateY(-8%); }
+@media (hover: hover) { #myhand.myturn .htile.can:hover { transform: translateY(-8%); } }
 #myhand .htile.sel { transform: translateY(-22%) !important; box-shadow: 0 0 0 3px var(--gold), 0 8px 16px rgba(0,0,0,.45); }
 #myhand.myturn .htile:not(.can) { filter: brightness(.55); }
 #myhand .htile.tenpai::before {
@@ -405,3 +421,87 @@ body.nums .tile[data-n]::after {
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; font-size: 18px;
 }
 #rotate-tip div { font-size: 54px; }
+#rotate-tip p { margin: 0; padding: 0 24px; text-align: center; }
+#rotate-tip b { color: var(--gold); }
+
+/* ---------------------------------------------------------------- phones (landscape only)
+   body.phone is set by layout() when the window is short and wide. The table fills the
+   height above my hand; the strips beside it (--panelW wide) hold menu, status, hints
+   (left) and the call buttons (right). */
+.tb-menu { display: contents; }
+body:not(.phone) .phone-only { display: none !important; }
+
+body.phone #topbar {
+  left: calc(var(--safeL) + 6px); top: 6px; right: auto; height: auto;
+  width: calc(var(--panelW) - var(--safeL) - 12px);
+  background: none; padding: 0; flex-wrap: wrap; justify-content: flex-start; gap: 4px 8px;
+}
+body.phone .tb-left { width: 100%; font-size: 13px; flex-wrap: wrap; gap: 2px 8px; }
+body.phone .tb-chip { display: none; }
+body.phone .tb-right { gap: 6px; }
+body.phone .icon-btn { width: 30px; height: 30px; font-size: 15px; }
+body.phone .tb-menu {
+  display: none; position: fixed; left: calc(var(--safeL) + 6px); top: 62px; z-index: 70;
+  flex-direction: column; align-items: stretch; gap: 8px; padding: 10px; min-width: 180px;
+  background: rgba(10, 30, 20, .97); border-radius: 12px; box-shadow: 0 10px 30px rgba(0, 0, 0, .55);
+}
+body.phone .tb-menu.open { display: flex; }
+body.phone .tb-menu .toggle { padding: 9px 12px; gap: 8px; }
+body.phone .tb-menu .toggle span { font-size: 15px; }
+body.phone .tb-menu .toggle input { width: 18px; height: 18px; }
+
+body.phone #stage { top: 2px; bottom: var(--handH); }
+body.phone #table { border-radius: 12px; box-shadow: 0 0 0 3px #5b3b22, 0 0 0 4px #3c2513, inset 0 0 40px rgba(0,0,0,.45); }
+body.phone .center-box { border-radius: 10px; }
+body.phone .cb-info { display: grid; grid-template-columns: auto auto; gap: 1px 10px; align-items: center; justify-items: center; font-size: 11px; }
+body.phone .cb-round { font-size: 16px; }
+body.phone .cb-remain b { font-size: 13px; }
+body.phone .cb-dora { --w: 13px; }
+body.phone .seat-tag { font-size: 11px; gap: 6px; border-radius: 0 0 8px 8px; }
+body.phone .seat-tag .wd { font-size: 12px; }
+body.phone .badge { width: 80px; font-size: 11px; padding: 3px 6px; border-radius: 8px; }
+
+body.phone #myarea { padding-bottom: var(--safeB); }
+body.phone #mystatus {
+  position: fixed; left: calc(var(--safeL) + 6px); top: 62px; margin: 0;
+  width: calc(var(--panelW) - var(--safeL) - 12px); max-width: none;
+  flex-wrap: wrap; white-space: normal; gap: 2px 8px; border-radius: 12px; padding: 6px 10px; font-size: 13px;
+}
+body.phone #mystatus .msg { width: 100%; line-height: 1.35; }
+body.phone #hintbox {
+  left: calc(var(--safeL) + 6px); bottom: calc(var(--handH) + 4px);
+  max-width: calc(var(--panelW) - var(--safeL) - 12px); padding: 6px 8px; font-size: 12px; --w: 20px;
+}
+body.phone #hintbox .wt .cnt { font-size: 12px; }
+body.phone #hintbox { overflow-y: auto; }
+body.phone #hintbox .note { font-size: 11px; }
+body.phone #hintbox .tapnote { display: none; }
+body.phone .help-card { padding-bottom: 12px; }
+body.phone #actions {
+  right: calc(var(--safeR) + 6px); bottom: calc(var(--handH) + 4px); max-width: none;
+  max-height: calc(var(--TH) - 8px); flex-direction: column; flex-wrap: wrap-reverse;
+  align-items: stretch; justify-content: flex-end; align-content: flex-start; gap: 6px;
+}
+body.phone .call-info { font-size: 12px; padding: 4px 8px; --w: 22px; gap: 6px; }
+body.phone .abtn { font-size: 18px; padding: 8px 16px; border-radius: 12px; justify-content: center; --w: 18px; box-shadow: 0 3px 0 rgba(0,0,0,.35); }
+body.phone .abtn.win { font-size: 22px; padding: 10px 18px; }
+body.phone #sidelog {
+  left: calc(var(--safeL) + 6px); top: 62px; width: min(300px, 46vw);
+  max-height: calc(100% - 68px - var(--handH));
+}
+
+body.phone #modal, body.phone #help { padding: 6px; }
+body.phone .modal-card { padding: 12px 16px 0; max-height: calc(100vh - 12px); width: min(760px, 98vw); }
+body.phone .modal-card h2 { font-size: 18px; margin-bottom: 6px; }
+body.phone .res-win { padding-top: 6px; margin-top: 6px; }
+body.phone .res-head { font-size: 15px; margin-bottom: 4px; }
+body.phone .res-head b { font-size: 17px; }
+body.phone .res-hand { --w: 28px; margin-bottom: 4px; }
+body.phone .yaku { font-size: 14px; }
+body.phone .res-sum { font-size: 17px; margin-top: 4px; }
+body.phone .scores { font-size: 14px; margin-top: 8px; }
+body.phone .scores td { padding: 3px 6px; }
+body.phone .modal-foot { position: sticky; bottom: 0; background: var(--paper); margin-top: 8px; padding: 8px 0 12px; }
+body.phone .final-list li { padding: 6px 10px; font-size: 16px; }
+body.phone .final-list li.r1 { font-size: 18px; }
+body.phone .help-card ul { line-height: 1.5; }

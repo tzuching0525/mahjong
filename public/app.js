@@ -29,7 +29,7 @@ const S = {
   sel: null, riichiMode: false, busy: false, wasMyTurn: false,
   seenSeq: null, autoKey: null, soundKey: null, actionsKey: null, logKey: null,
   modalKey: null, modalId: null, modalHidden: false, rulesKey: null,
-  deadlineAt: null, tableSize: 600, logOpen: false, rotateDismissed: false,
+  deadlineAt: null, tableSize: 600, logOpen: false, phone: false,
   prefs: Object.assign({ autoWin: false, noCall: false, sound: true, nums: false }, safeJSON(localStorage.getItem('mj_prefs'))),
   rules: { variant: 'jp4', options: { length: 'east', timer: 0, red: true, base: 300, tai: 100 } },
 };
@@ -371,18 +371,47 @@ function posOf(g, seat) {
   return g.n === 4 ? ['bottom', 'right', 'top', 'left'][rel] : ['bottom', 'right', 'left'][rel];
 }
 
+/* Phones in landscape: short and wide. The table takes the full height above the hand and
+   only as much width as it needs; the strips left and right of it hold the menu, my status,
+   hints and the call buttons. Everything else (tablets, computers) keeps the square table. */
+function isPhone() {
+  return window.innerHeight <= 500 && window.innerWidth > window.innerHeight;
+}
+
+function safeInsets() {
+  let p = $('#safe-probe');
+  if (!p) {
+    p = document.createElement('div');
+    p.id = 'safe-probe';
+    p.style.cssText = 'position:fixed;visibility:hidden;pointer-events:none;' +
+      'padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)';
+    document.body.appendChild(p);
+  }
+  const cs = getComputedStyle(p);
+  return { l: parseFloat(cs.paddingLeft) || 0, r: parseFloat(cs.paddingRight) || 0, b: parseFloat(cs.paddingBottom) || 0 };
+}
+
+function handUnits(g) {
+  if (!g) return 16;
+  const me = g.players[g.me];
+  let units = g.hand.length + (g.drawn ? 1.35 : 0) + 0.6;
+  for (const m of me.melds) units += 0.78 * (m.tiles.length + (m.side >= 0 ? 0.37 : 0)) + 0.35;
+  return units + me.flowers.length * 0.62 + (me.kita ? 1.2 : 0) + (me.melds.length ? 0.4 : 0);
+}
+
+function setVars(vars) {
+  const st = document.documentElement.style;
+  for (const [k, v] of Object.entries(vars)) st.setProperty('--' + k, typeof v === 'number' ? v + 'px' : v);
+}
+
 function layout() {
   const d = S.data, g = d && d.game;
   const W = window.innerWidth, H = window.innerHeight;
+  S.phone = isPhone();
+  document.body.classList.toggle('phone', S.phone);
+  if (S.phone) return layoutPhone(g, W, H);
   const topH = H < 520 ? 38 : 44;
-  let units = 16;
-  if (g) {
-    const me = g.players[g.me];
-    units = g.hand.length + (g.drawn ? 1.35 : 0) + 0.6;
-    for (const m of me.melds) units += 0.78 * (m.tiles.length + (m.side >= 0 ? 0.37 : 0)) + 0.35;
-    units += me.flowers.length * 0.62 + (me.kita ? 1.2 : 0) + (me.melds.length ? 0.4 : 0);
-  }
-  let hw = Math.min(58, (W - 16) / units, H * 0.085);
+  let hw = Math.min(58, (W - 16) / handUnits(g), H * 0.085);
   hw = Math.max(16, hw);
   const handH = Math.round(hw * 1.367 * 1.3 + 40);
   let size = Math.min((H - topH - handH - 6) / 0.93, W - 16);
@@ -390,18 +419,50 @@ function layout() {
   const fam = g ? g.family : 'jp';
   const pw = size * (fam === 'tw' ? 0.041 : 0.05);
   const C = pw * (fam === 'tw' ? 8 : 6);
-  const st = document.documentElement.style;
-  st.setProperty('--topH', topH + 'px');
-  st.setProperty('--S', size + 'px');
-  st.setProperty('--C', C + 'px');
-  st.setProperty('--pw', pw + 'px');
-  st.setProperty('--ow', (size * 0.034) + 'px');
-  st.setProperty('--hw', hw + 'px');
-  st.setProperty('--tagH', (C * 0.17) + 'px');
-  st.setProperty('--handH', handH + 'px');
-  st.setProperty('--overlap', Math.round(size * 0.07) + 'px');
+  const tagH = C * 0.17;
+  setVars({
+    topH, S: size, C, pw, ow: size * 0.034, hw, tagH, handH, overlap: Math.round(size * 0.07),
+    TW: size, TH: size, CX: C, CY: C, pondW: C, pgap: size * 0.02, rOff: -tagH - size * 0.016,
+    panelW: 0, safeL: 0, safeR: 0, safeB: 0,
+  });
   S.tableSize = size;
+  S.ohandFit = { top: size * 0.72, side: size * 0.72, cap: size * 0.034 };
   S.wideLog = (W - size) / 2 > 270 && H >= 560;
+}
+
+function layoutPhone(g, W, H) {
+  const ins = safeInsets();
+  const fam = g ? g.family : 'jp';
+  const cols = fam === 'tw' ? 8 : 6;
+  // my hand: as big as the width allows, but keep most of the height for the table
+  let hw = Math.min((W - ins.l - ins.r - 12) / handUnits(g), Math.max(30, Math.min(46, H * 0.125)));
+  hw = Math.max(20, hw);
+  const padB = Math.round(ins.b * 0.5 + 4);
+  const handH = Math.round(hw * 1.367 * 1.075 + padB + 6);
+  const TH = Math.max(160, H - handH - 4);
+  // ponds: rows of 6 (jp) / 8 (tw); grow a row only when someone needs it
+  let rows = 3;
+  if (g) for (const p of g.players) rows = Math.max(rows, Math.ceil(p.discards.length / cols));
+  const tagH = 15;
+  const CY = 2 * tagH + 38;
+  const pitch = 1.367 * 1.075;                         // pond row height, in tile widths
+  let pw = (TH - CY - 8) / (2 * (0.45 + rows * pitch) + 1.35);
+  pw = Math.max(11, Math.min(26, pw));
+  const CX = Math.max(160, 7.5 * pw);
+  const reach = CX / 2 + pw * (0.45 + rows * pitch + 1.35); // center -> outer edge of a side seat
+  const minPanel = 150;
+  const TW = Math.floor(Math.min(2 * reach + 8, W - ins.l - ins.r - 2 * minPanel));
+  const panelW = (W - TW) / 2;
+  const fontS = Math.max(420, Math.min(560, H * 1.3)); // --S only scales text and small details here
+  setVars({
+    topH: 0, S: fontS, C: CX, pw, ow: pw * 0.75, hw, tagH, handH, overlap: 0,
+    TW, TH, CX, CY, pondW: cols * pw, pgap: Math.max(8, pw * 0.45), rOff: 1,
+    panelW, safeL: ins.l, safeR: ins.r, safeB: padB,
+  });
+  S.tableSize = Math.min(TW, TH);
+  // opponents' hands must leave room for the name badges in the table corners
+  S.ohandFit = { top: TW - 2 * 86, side: TH - 2 * 46, cap: pw * 0.8 };
+  S.wideLog = false;
 }
 
 function validateSelection(g) {
@@ -459,7 +520,7 @@ function renderTable(d, g) {
       `<span class="sc">${fmt(p.score)}</span></div>`;
     if (p.riichi) h += '<div class="riichi-stick"></div>';
     h += `<div class="pond">${pondHTML(p, g)}</div>`;
-    if (pos !== 'bottom') h += ohandHTML(p);
+    if (pos !== 'bottom') h += ohandHTML(p, pos);
     h += '</div>';
     if (pos !== 'bottom') {
       const m = d.members[p.seat] || {};
@@ -491,13 +552,14 @@ function pondHTML(p, g) {
   return rows.map(r => `<div class="prow">${r.join('')}</div>`).join('');
 }
 
-function ohandHTML(p) {
+function ohandHTML(p, pos) {
   const n = p.count;
   const sep = n % 3 === 2;
   let units = n + (sep ? 0.35 : 0);
   for (const m of p.melds) units += m.tiles.length + (m.side >= 0 ? 0.37 : 0) + 0.3;
   units += p.flowers.length * 0.8 + (p.flowers.length ? 0.3 : 0) + (p.kita ? 1.5 : 0);
-  const ow = Math.min(S.tableSize * 0.034, S.tableSize * 0.72 / Math.max(units, 1));
+  const fit = S.ohandFit || { top: S.tableSize * 0.72, side: S.tableSize * 0.72, cap: S.tableSize * 0.034 };
+  const ow = Math.min(fit.cap, (pos === 'top' ? fit.top : fit.side) / Math.max(units, 1));
   let h = `<div class="ohand" style="--ow:${ow.toFixed(2)}px"><div class="backs">`;
   for (let i = 0; i < n; i++) {
     if (sep && i === n - 1) h += '<div class="gap"></div>';
@@ -545,7 +607,7 @@ function renderStatus(d, g) {
       msg = S.riichiMode ? '選一張亮起的牌宣告立直' : (me.riichi ? '立直中' : '輪到你：點牌選取，再點一次打出');
     } else if (o && o.kind === 'call') {
       go = true;
-      msg = '可以鳴牌／胡牌 → 看右下角按鈕';
+      msg = S.phone ? '可以鳴牌／胡牌 → 看右邊按鈕' : '可以鳴牌／胡牌 → 看右下角按鈕';
     } else if (g.stage === 'turn') {
       msg = `等待 ${esc(g.players[g.turn].name)} 出牌…`;
     } else if (g.waiting_on) {
@@ -613,7 +675,7 @@ function renderHint(g) {
     if (myTurn && S.sel) {
       const w = (hints.discard || {})[kindCode(S.sel.t)];
       h = `<div class="hrow">打 ${tileHTML(S.sel.t)} ` + (w ? `→ 聽 ${waitsHTML(w)}` : '<span class="note">打出後還沒聽牌</span>') + '</div>';
-      h += '<div class="note">再點一次同一張牌就會打出</div>';
+      h += '<div class="note tapnote">再點一次同一張牌就會打出</div>';
     } else if (myTurn && Object.keys(hints.discard || {}).length) {
       h = '<div class="hrow note">🟢 有綠點的牌打出後就會聽牌，點一下可看聽哪些牌</div>';
     } else if (!myTurn && hints.waits && hints.waits.length) {
@@ -632,6 +694,14 @@ function renderHint(g) {
   }
   box.innerHTML = h;
   box.classList.toggle('hidden', !h);
+  // Phones: the hint sits in the left strip right under my status and may not grow over it.
+  if (S.phone && h) {
+    const top = $('#mystatus').getBoundingClientRect().bottom + 6;
+    const handH = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--handH')) || 0;
+    Object.assign(box.style, { top: top + 'px', bottom: 'auto', maxHeight: Math.max(40, innerHeight - handH - 4 - top) + 'px' });
+  } else {
+    Object.assign(box.style, { top: '', bottom: '', maxHeight: '' });
+  }
 }
 
 function applyMatches() {
@@ -874,10 +944,34 @@ function onActionClick(e) {
   act(action).then(() => { S.actionsKey = null; if (S.data && S.data.game) renderActions(S.data, S.data.game); });
 }
 
+// The table is landscape-only on phones; home and lobby still work upright.
 function checkRotate() {
   const inGame = !$('#screen-game').classList.contains('hidden');
-  const portrait = window.innerWidth < window.innerHeight && window.innerWidth < 700;
-  $('#rotate-tip').classList.toggle('hidden', !(inGame && portrait && !S.rotateDismissed));
+  const phonePortrait = window.innerWidth < window.innerHeight && window.innerWidth < 600;
+  $('#rotate-tip').classList.toggle('hidden', !(inGame && phonePortrait));
+}
+
+function toggleMenu(open) {
+  const m = $('#tb-menu');
+  m.classList.toggle('open', open ?? !m.classList.contains('open'));
+}
+
+function canFullscreen() {
+  const el = document.documentElement;
+  return !!(el.requestFullscreen || el.webkitRequestFullscreen);
+}
+
+async function toggleFullscreen() {
+  const el = document.documentElement;
+  try {
+    if (document.fullscreenElement || document.webkitFullscreenElement) {
+      await (document.exitFullscreen || document.webkitExitFullscreen).call(document);
+    } else {
+      await (el.requestFullscreen || el.webkitRequestFullscreen).call(el, { navigationUI: 'hide' });
+      if (screen.orientation && screen.orientation.lock) screen.orientation.lock('landscape').catch(() => {});
+    }
+  } catch { toast('這個瀏覽器不支援全螢幕'); }
+  toggleMenu(false);
 }
 
 function init() {
@@ -973,7 +1067,16 @@ function init() {
     if (e.target.closest('[data-exit]')) clearSession();
   });
   $('#modal-tab').onclick = () => { S.modalHidden = false; render(); };
-  $('#rotate-tip button').onclick = () => { S.rotateDismissed = true; checkRotate(); };
+  $('#btn-menu').onclick = e => { e.stopPropagation(); toggleMenu(); };
+  $('#tb-menu').addEventListener('click', e => e.stopPropagation());
+  document.addEventListener('click', () => toggleMenu(false));
+  $('#btn-full').classList.toggle('hidden', !canFullscreen());
+  $('#btn-full').onclick = toggleFullscreen;
+  const fsLabel = () => {
+    $('#btn-full').textContent = (document.fullscreenElement || document.webkitFullscreenElement) ? '離開全螢幕' : '全螢幕';
+  };
+  document.addEventListener('fullscreenchange', fsLabel);
+  document.addEventListener('webkitfullscreenchange', fsLabel);
   document.addEventListener('keydown', e => {
     if (e.key === 'Escape') { S.sel = null; S.riichiMode = false; rerenderLocal(); }
   });

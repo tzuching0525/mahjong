@@ -80,10 +80,15 @@
       <span id="tb-conn" class="tb-conn"></span>
     </div>
     <div class="tb-right">
-      <label class="toggle" title="可以胡牌時自動胡"><input type="checkbox" data-pref="autoWin"><span>自動胡</span></label>
-      <label class="toggle" title="有人打牌可吃碰槓時自動跳過（胡牌不會跳過）"><input type="checkbox" data-pref="noCall"><span>不吃碰</span></label>
-      <label class="toggle" title="輪到你時發出提示音"><input type="checkbox" data-pref="sound"><span>音效</span></label>
-      <label class="toggle" title="在筒子、條子的角落顯示數字，新手比較好認"><input type="checkbox" data-pref="nums"><span>牌面數字</span></label>
+      <!-- 電腦上直接排在工具列；手機上收進 ⚙ 選單 -->
+      <div id="tb-menu" class="tb-menu">
+        <label class="toggle" title="可以胡牌時自動胡"><input type="checkbox" data-pref="autoWin"><span>自動胡</span></label>
+        <label class="toggle" title="有人打牌可吃碰槓時自動跳過（胡牌不會跳過）"><input type="checkbox" data-pref="noCall"><span>不吃碰</span></label>
+        <label class="toggle" title="輪到你時發出提示音"><input type="checkbox" data-pref="sound"><span>音效</span></label>
+        <label class="toggle" title="在筒子、條子的角落顯示數字，新手比較好認"><input type="checkbox" data-pref="nums"><span>牌面數字</span></label>
+        <button id="btn-full" class="btn phone-only hidden" type="button">全螢幕</button>
+      </div>
+      <button id="btn-menu" class="icon-btn phone-only" title="設定">⚙</button>
       <button id="btn-log" class="icon-btn" title="紀錄與聊天">☰</button>
       <button id="btn-help" class="icon-btn" title="操作說明">？</button>
       <button id="btn-exit" class="icon-btn" title="離開">⎋</button>
@@ -118,11 +123,12 @@
     <h2>怎麼玩</h2>
     <ul>
       <li><b>打牌：</b>輪到你時，<b>點一下</b>選牌（牌會浮起），<b>再點一次</b>就打出去。電腦上也可以直接雙擊。</li>
-      <li><b>綠色圓點</b>：打出這張之後會聽牌。選起來時左下角會顯示「聽哪些牌、還剩幾張」。</li>
-      <li><b>吃／碰／槓／胡：</b>別人打出你能用的牌時，右下角會跳出按鈕；不要就按「過」。</li>
+      <li><b>綠色圓點</b>：打出這張之後會聽牌。選起來時畫面左邊會顯示「聽哪些牌、還剩幾張」。</li>
+      <li><b>吃／碰／槓／胡：</b>別人打出你能用的牌時，畫面右邊（電腦在右下角）會跳出按鈕；不要就按「過」。</li>
       <li><b>立直（日麻）：</b>按「立直」後只有能立直的牌會亮起，選一張打出即可；立直後會自動摸切。</li>
-      <li><b>自動胡／不吃碰：</b>右上角開關。開了「不吃碰」後，只有能胡時才會問你。</li>
-      <li><b>看牌：</b>選起一張牌時，桌上相同的牌會一起亮起，方便算還剩幾張。認不出筒子、條子的話，打開右上角「牌面數字」。</li>
+      <li><b>自動胡／不吃碰：</b>電腦在右上角，手機在左上角的 ⚙ 裡。開了「不吃碰」後，只有能胡時才會問你。</li>
+      <li><b>手機：</b>牌桌只支援橫向。Android 可以在 ⚙ 裡開「全螢幕」，畫面會更大。</li>
+      <li><b>看牌：</b>選起一張牌時，桌上相同的牌會一起亮起，方便算還剩幾張。認不出筒子、條子的話，打開「牌面數字」（電腦在右上角，手機在 ⚙ 裡）。</li>
       <li><b>有人斷線：</b>斷線超過 20 秒會先自動代打（摸什麼打什麼、不吃碰），回來後自動交還。</li>
       <li><b>斷線：</b>重新整理即可回來；若關掉了分頁，用<b>同一個暱稱</b>重新加入同一個房號就能拿回座位。</li>
     </ul>
@@ -137,8 +143,8 @@
 
 <div id="rotate-tip" class="hidden">
   <div>📱↻</div>
-  <p>把手機轉成橫向會比較好玩</p>
-  <button class="btn">直接繼續</button>
+  <p>請把手機轉成<b>橫向</b></p>
+  <p class="muted small">牌桌只支援橫向畫面。轉過來就會回到遊戲，不會影響牌局。</p>
 </div>
 
 <div id="toast"></div>
