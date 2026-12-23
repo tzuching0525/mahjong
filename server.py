@@ -42,6 +42,9 @@ MAX_ROOMS = 500
 ROOMS = {}
 ROOMS_LOCK = threading.Lock()
 TUNNEL = {'wanted': False, 'state': 'off', 'url': None, 'proc': None, 'browser': True}
+# 在 Render 上跑時，平台會給 RENDER_EXTERNAL_HOSTNAME（例如 mahjong-xxxx.onrender.com）
+CLOUD_URL = ('https://%s/' % os.environ['RENDER_EXTERNAL_HOSTNAME']
+             if os.environ.get('RENDER_EXTERNAL_HOSTNAME') else None)
 
 try:   # Windows 主控台可能是 cp950，避免印中文時當掉
     sys.stdout.reconfigure(errors='replace')
@@ -285,11 +288,13 @@ class Handler(BaseHTTPRequestHandler):
                 with room.lock:
                     data = room.view_json(room.member(q.get('token')))
                 return self.send_bytes(data)
+            if url.path == '/api/ping':     # 健康檢查；網頁也會定時打，讓雲端主機知道還有人在玩
+                return self.send_bytes(b'{"ok":true}')
             if url.path == '/api/info':
                 port = self.server.server_address[1]
                 return self.send_json({
-                    'lan': ['http://%s:%d/' % (ip, port) for ip in lan_ips()],
-                    'tunnel': TUNNEL['state'], 'public': TUNNEL['url'],
+                    'lan': [] if CLOUD_URL else ['http://%s:%d/' % (ip, port) for ip in lan_ips()],
+                    'tunnel': TUNNEL['state'], 'public': CLOUD_URL or TUNNEL['url'],
                     'variants': {k: v['label'] for k, v in VARIANTS.items()},
                     'lengths': {f: {k: v[0] for k, v in d.items()} for f, d in LENGTHS.items()},
                 })
@@ -700,26 +705,33 @@ def main():
     TUNNEL['wanted'] = '--online' in args
     TUNNEL['browser'] = '--no-browser' not in args
     ports = [a for a in args if a.isdigit()]
-    asked = int(ports[0]) if ports else int(os.environ.get('PORT', 8800))
-    port = asked
-    while port_in_use(port):
-        port += 1
-        if port > asked + 50:
-            print('找不到可用的 port，請指定別的：python server.py 9000')
-            return
-    if port != asked:
-        print('port %d 已經被別的程式使用，改用 %d' % (asked, port))
+    if CLOUD_URL:
+        # 雲端主機：一定要用平台給的 PORT（Render 預設 10000），不能自己換
+        port = asked = int(ports[0]) if ports else int(os.environ.get('PORT', 10000))
+    else:
+        asked = int(ports[0]) if ports else int(os.environ.get('PORT', 8800))
+        port = asked
+        while port_in_use(port):
+            port += 1
+            if port > asked + 50:
+                print('找不到可用的 port，請指定別的：python server.py 9000')
+                return
+        if port != asked:
+            print('port %d 已經被別的程式使用，改用 %d' % (asked, port))
     httpd = ThreadingHTTPServer(('0.0.0.0', port), Handler)
     httpd.daemon_threads = True
     threading.Thread(target=ticker, daemon=True).start()
     print('=' * 52)
     print(' 麻將 PvP 伺服器已啟動')
-    print(' 你自己：     http://localhost:%d/' % port)
-    for ip in lan_ips():
-        print(' 同網路朋友： http://%s:%d/' % (ip, port))
-    print(' 按 Ctrl+C 關閉伺服器')
+    if CLOUD_URL:
+        print(' 公開網址：   %s（port %d）' % (CLOUD_URL, port))
+    else:
+        print(' 你自己：     http://localhost:%d/' % port)
+        for ip in lan_ips():
+            print(' 同網路朋友： http://%s:%d/' % (ip, port))
+        print(' 按 Ctrl+C 關閉伺服器')
     print('=' * 52)
-    if TUNNEL['wanted']:
+    if TUNNEL['wanted'] and not CLOUD_URL:
         threading.Thread(target=run_tunnel, args=(port,), daemon=True).start()
         if TUNNEL['browser']:   # 房間畫面會自己等外網網址好了再換邀請連結
             webbrowser.open('http://localhost:%d/' % port)

@@ -987,6 +987,9 @@ function init() {
     rt = setTimeout(() => { checkRotate(); if (S.data && S.data.game) renderGame(S.data); }, 80);
   });
   setInterval(tickTimer, 250);
+  // Free cloud hosts (Render) sleep after 15 minutes without new requests, and an open
+  // event stream does not count. While someone is in a room, say hello every 4 minutes.
+  setInterval(() => { if (S.room) fetch('/api/ping', { cache: 'no-store' }).catch(() => {}); }, 4 * 60 * 1000);
 
   loadInfo();
 

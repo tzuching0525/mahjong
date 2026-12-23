@@ -33,7 +33,30 @@
 
 ## 不同網路的朋友（外網）
 
-### 方法一：`start-online.bat`（不用註冊任何帳號）
+三種方法擇一。想要**一個固定連結、不管朋友在哪都能進來**，用方法一。
+
+### 方法一（推薦）：部署到 Render，拿到固定網址
+
+把遊戲放到 Render 的免費主機上。網址固定不變，你的電腦也不用開著。
+
+[![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/tzuching0525/mahjong)
+
+1. 到 <https://render.com> 用 GitHub 帳號註冊／登入。
+2. 按上面的「Deploy to Render」按鈕。
+   - 也可以在 Render 的 Dashboard 按「New」→「Blueprint」，選 `mahjong` 這個 repo。
+   - 如果要求連結 GitHub，允許它讀取 `mahjong` 這個 repo。
+3. Render 會讀 repo 裡的 `render.yaml`（服務名稱 `mahjong`、免費方案、新加坡機房），確認後按部署（Deploy／Apply）。
+4. 等幾分鐘，服務頁面上方會出現網址，像 `https://mahjong-xxxx.onrender.com`。這就是固定的遊戲網址，以後都傳這個給朋友。
+   - 房間裡的「複製邀請連結」會自動用這個網址，下面會顯示「✓ 外網連結」。
+
+免費方案要知道的事：
+- 15 分鐘沒人用會休眠，下一個打開的人要等大約 1 分鐘它醒來，之後就正常。
+- 有人在房間裡時，網頁每 4 分鐘會自動跟伺服器打招呼，所以等人或打牌時不會睡著。
+- 房間只存在記憶體：休眠或重新部署後，房間會清空，重開一間就好。
+- GitHub 上有新版本時，Render 會自動重新部署，正在玩的局會中斷。
+- 每月有 750 小時免費額度，一個服務整個月開著也夠用。
+
+### 方法二：`start-online.bat`（不用註冊任何帳號）
 
 1. 雙擊 `start-online.bat`（或執行 `python server.py --online`）。
 2. 第一次會自動下載 Cloudflare 的通道程式 `cloudflared`（約 60 MB，放在 `tools/`，只下載一次）。
@@ -43,9 +66,9 @@
 注意：
 - 外網網址每次啟動都不一樣；關掉伺服器視窗就失效。
 - 你的電腦要一直開著這個視窗，大家才能玩。
-- 如果視窗顯示「外網通道沒有建立成功」：Cloudflare 的免費快速通道偶爾會有新網址不生效的狀況（2026 年 12 月就有人回報），過幾分鐘再重開，或改用方法二。
+- 如果視窗顯示「外網通道沒有建立成功」：Cloudflare 的免費快速通道偶爾會有新網址不生效的狀況（2026 年 12 月就有人回報），過幾分鐘再重開，或改用方法一或方法三。
 
-### 方法二：VS Code 的連接埠轉送（用 GitHub 帳號登入）
+### 方法三：VS Code 的連接埠轉送（用 GitHub 帳號登入）
 
 1. 先用 `start.bat` 啟動伺服器，記下視窗上的 port（通常是 8800）。
 2. VS Code 下方面板打開「連接埠」(Ports) 分頁 →「轉送連接埠」(Forward a Port) → 輸入 `8800`。第一次會要你用 GitHub 登入。
@@ -97,6 +120,7 @@
 server.py              HTTP 伺服器：房間、加入、動作 API、即時推送（SSE＋長輪詢）、斷線代打、外網通道
 start.bat              Windows 雙擊啟動（區網）
 start-online.bat       Windows 雙擊啟動（外網，Cloudflare 通道）
+render.yaml            部署到 Render 的設定
 tools/                 自動下載的 cloudflared（不放進 git）
 engine/
   tiles.py             牌的編碼與工具

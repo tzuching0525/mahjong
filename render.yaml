@@ -1,0 +1,11 @@
+# Render 部署設定（Blueprint）。步驟見 README 的「部署到 Render（固定網址）」。
+services:
+  - type: web
+    name: mahjong
+    runtime: python
+    plan: free
+    region: singapore          # 離台灣最近；建立後就不能改
+    buildCommand: "true"       # 只用 Python 標準庫，不用安裝任何套件
+    startCommand: python -u server.py
+    healthCheckPath: /api/ping
+    autoDeployTrigger: commit  # GitHub 有新版本就自動重新部署（正在玩的局會中斷）
