@@ -1,0 +1,44 @@
+# 推到 main 就自動部署到 Render：先跑規則測試，通過了才請 Render 重新部署。
+#
+# Render 的服務是用公開 repo 網址建立的，Render 自己不會偵測新版本，所以由這裡呼叫
+# 服務的 Deploy Hook。需要先在 GitHub 的 repo 設定加一個 secret：
+#   Settings → Secrets and variables → Actions → New repository secret
+#   名稱 RENDER_DEPLOY_HOOK_URL，值是 Render 服務 Settings 裡 Deploy Hook 的網址。
+# 這個網址等於部署的鑰匙，不要貼到 repo 或其他公開的地方。
+name: Deploy to Render
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:        # Actions 頁面也可以手動按「Run workflow」重新部署
+
+concurrency:
+  group: deploy-render
+  cancel-in-progress: true  # 連續推好幾次時，只部署最新的那次
+
+jobs:
+  test-and-deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+
+      - name: Rule tests
+        run: |
+          python tests/test_american.py
+          python -m tests.test_engine
+
+      - name: Ask Render to deploy
+        env:
+          HOOK: ${{ secrets.RENDER_DEPLOY_HOOK_URL }}
+        run: |
+          if [ -z "$HOOK" ]; then
+            echo "::error::RENDER_DEPLOY_HOOK_URL is not set (repo Settings > Secrets and variables > Actions), so Render was not deployed."
+            exit 1
+          fi
+          curl -fsS -X POST "$HOOK" -o /dev/null
+          echo "Render deploy started for ${GITHUB_SHA::7}."

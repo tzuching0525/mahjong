@@ -54,8 +54,17 @@
 - 15 分鐘沒人用會休眠，下一個打開的人要等大約 1 分鐘它醒來，之後就正常。
 - 有人在房間裡時，網頁每 4 分鐘會自動跟伺服器打招呼，所以等人或打牌時不會睡著。
 - 房間只存在記憶體：休眠或重新部署後，房間會清空，重開一間就好。
-- GitHub 上有新版本時，Render 會自動重新部署，正在玩的局會中斷。
+- 推新版本到 GitHub 的 `main` 時，GitHub Actions 會先跑規則測試，通過了才請 Render 重新部署（約 2～4 分鐘後生效）；正在玩的局會中斷。
+  測試沒過就不會部署，在 repo 的「Actions」頁面可以看到每次的結果。
 - 每月有 750 小時免費額度，一個服務整個月開著也夠用。
+
+#### 推上去就自動部署（設定一次就好）
+
+如果 Render 的服務是用公開 repo 網址建立的，Render 自己不會偵測新版本，要靠 repo 裡的 `.github/workflows/deploy.yml` 通知它：
+
+1. Render：打開服務 → **Settings** → **Deploy Hook**，複製那個網址（`https://api.render.com/deploy/srv-…`）。這個網址等於部署的鑰匙，不要公開。
+2. GitHub：repo → **Settings** → **Secrets and variables** → **Actions** → **New repository secret**，名稱填 `RENDER_DEPLOY_HOOK_URL`，值貼上剛才的網址。
+3. 之後每次推到 `main` 就會自動部署；也可以在 repo 的「Actions」→「Deploy to Render」→「Run workflow」手動重新部署。
 
 ### 方法二：`start-online.bat`（不用註冊任何帳號）
 
@@ -138,6 +147,7 @@ server.py              HTTP 伺服器：房間、加入、動作 API、即時推
 start.bat              Windows 雙擊啟動（區網）
 start-online.bat       Windows 雙擊啟動（外網，Cloudflare 通道）
 render.yaml            部署到 Render 的設定
+.github/workflows/deploy.yml  推到 main 時跑測試、通知 Render 部署
 tools/                 自動下載的 cloudflared（不放進 git）
 engine/
   tiles.py             牌的編碼與工具
