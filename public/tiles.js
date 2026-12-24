@@ -51,10 +51,12 @@
     return PIN[n].map(([x, y, r, c]) => circle(x, y, r, red ? RED : c)).join('');
   }
 
-  function stick(x, y, h, c, w = 7) {
-    return `<rect x="${x - w / 2}" y="${y}" width="${w}" height="${h}" rx="3.2" fill="${c}"/>` +
+  // rot: degrees clockwise around the stick's center (used by the slanted sticks of 8 bamboo).
+  function stick(x, y, h, c, w = 7, rot = 0) {
+    const body = `<rect x="${x - w / 2}" y="${y}" width="${w}" height="${h}" rx="3.2" fill="${c}"/>` +
       `<rect x="${x - 0.9}" y="${y + 2.5}" width="1.8" height="${h - 5}" rx=".9" fill="#fff" opacity=".45"/>` +
       `<rect x="${x - w / 2 - 0.6}" y="${y + h / 2 - 1.3}" width="${w + 1.2}" height="2.6" rx="1" fill="${DARK[c]}"/>`;
+    return rot ? `<g transform="rotate(${rot} ${x} ${y + h / 2})">${body}</g>` : body;
   }
 
   const SOU = {
@@ -64,7 +66,9 @@
     5: [[14, 7, 31], [46, 7, 31], [30, 25.5, 31, RED], [14, 44, 31], [46, 44, 31]],
     6: [[14, 7, 31], [30, 7, 31], [46, 7, 31], [14, 44, 31], [30, 44, 31], [46, 44, 31]],
     7: [[30, 3, 22, RED], [14, 29, 22], [30, 29, 22], [46, 29, 22], [14, 55, 22], [30, 55, 22], [46, 55, 22]],
-    8: [[11, 7, 31], [24, 7, 31], [36, 7, 31], [49, 7, 31], [11, 44, 31], [24, 44, 31], [36, 44, 31], [49, 44, 31]],
+    // M on top (| / \ |), W below (| \ / |), like the standard tile.
+    8: [[10, 7, 31], [22, 7, 31, 0, 18], [38, 7, 31, 0, -18], [50, 7, 31],
+        [10, 44, 31], [22, 44, 31, 0, -18], [38, 44, 31, 0, 18], [50, 44, 31]],
     9: [[14, 4, 22], [30, 4, 22, RED], [46, 4, 22], [14, 30, 22], [30, 30, 22, RED], [46, 30, 22],
         [14, 56, 22], [30, 56, 22, RED], [46, 56, 22]],
   };
@@ -78,7 +82,7 @@
         `<rect x="27" y="68" width="6" height="8" rx="2" fill="${DARK[GREEN]}"/>`;
     }
     const w = n === 8 ? 6 : 7;
-    return SOU[n].map(([x, y, h, c]) => stick(x, y, h, red ? RED : (c || GREEN), w)).join('');
+    return SOU[n].map(([x, y, h, c, rot]) => stick(x, y, h, red ? RED : (c || GREEN), w, rot)).join('');
   }
 
   const HON = [['東', INK], ['南', INK], ['西', INK], ['北', INK], null, ['發', GREEN], ['中', RED]];
