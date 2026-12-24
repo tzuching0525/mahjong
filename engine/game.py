@@ -8,6 +8,7 @@ import random
 import time
 
 from . import american
+from .errors import GameError
 from . import riichi_score as jps
 from . import taiwan_score as tws
 from .agari import is_complete, waits as agari_waits
@@ -35,7 +36,6 @@ DEFAULT_OPTS = {
     'base': 300,         # tw: 底
     'tai': 100,          # tw: per 台
     'charleston': 'full',  # am: full / one / none
-    'minval': 0,         # am: lowest hand value that may win
 }
 
 
@@ -43,10 +43,6 @@ def create_game(variant, names, options=None, seed=None):
     if variant in VARIANTS and VARIANTS[variant]['family'] == 'am':
         return american.AmericanGame(variant, names, options, seed)
     return Game(variant, names, options, seed)
-
-
-class GameError(Exception):
-    pass
 
 
 class Player:

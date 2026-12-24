@@ -25,7 +25,6 @@ const LENGTHS = {
   am: [['one', '單局（試玩）'], ['east', '一圈（4 局）'], ['south', '兩圈（8 局）'], ['full', '四圈（16 局）']],
 };
 const CHARLESTONS = [['full', '標準：兩輪＋禮貌換牌'], ['one', '只換第一輪'], ['none', '不換牌']];
-const MINVALS = [[0, '不限'], [30, '30 分以上'], [35, '35 分以上'], [40, '40 分以上']];
 const EXPOSE = { 3: ['碰', 'pon'], 4: ['槓', 'kan'], 5: ['五同', 'kan'] };
 const TIMERS = [[0, '不限時'], [15, '每步 15 秒'], [30, '每步 30 秒'], [60, '每步 60 秒']];
 
@@ -36,7 +35,7 @@ const S = {
   modalKey: null, modalId: null, modalHidden: false, rulesKey: null,
   deadlineAt: null, tableSize: 600, logOpen: false, phone: false,
   prefs: Object.assign({ autoWin: false, noCall: false, sound: true, nums: false }, safeJSON(localStorage.getItem('mj_prefs'))),
-  rules: { variant: 'jp4', options: { length: 'east', timer: 0, red: true, base: 300, tai: 100, charleston: 'full', minval: 0 } },
+  rules: { variant: 'jp4', options: { length: 'east', timer: 0, red: true, base: 300, tai: 100, charleston: 'full' } },
   chSel: [], chKey: null,
 };
 
@@ -289,7 +288,6 @@ function rulesFormHTML(r) {
     h += row('赤寶牌', `<input type="checkbox" data-opt="red" ${r.options.red ? 'checked' : ''}>`);
   } else if (fam === 'am') {
     h += row('換牌', sel('charleston', CHARLESTONS, r.options.charleston || 'full'));
-    h += row('最低胡牌分', sel('minval', MINVALS, r.options.minval || 0));
   } else {
     h += row('底／每台', `<div class="pair"><input type="number" data-opt="base" min="0" step="10" value="${r.options.base}">` +
       `<span>／</span><input type="number" data-opt="tai" min="0" step="10" value="${r.options.tai}"></div>`);
@@ -319,10 +317,8 @@ function rulesSummaryHTML(d) {
   const o = d.options, fam = VARIANTS[d.variant].family;
   const chips = [d.variant_label, d.length_label, TIMERS.find(t => t[0] === o.timer)?.[1] || `每步 ${o.timer} 秒`];
   if (fam === 'jp') chips.push(o.red ? '有赤寶牌' : '無赤寶牌');
-  else if (fam === 'am') {
-    chips.push('換牌：' + (CHARLESTONS.find(c => c[0] === o.charleston) || CHARLESTONS[0])[1]);
-    chips.push('最低胡牌分：' + (MINVALS.find(c => c[0] === Number(o.minval)) || MINVALS[0])[1]);
-  } else chips.push(`底 ${o.base}／每台 ${o.tai}`);
+  else if (fam === 'am') chips.push('換牌：' + (CHARLESTONS.find(c => c[0] === o.charleston) || CHARLESTONS[0])[1]);
+  else chips.push(`底 ${o.base}／每台 ${o.tai}`);
   return `<div class="rules-summary">${chips.map(c => `<span class="chip">${esc(c)}</span>`).join('')}</div>`;
 }
 
@@ -540,7 +536,6 @@ function renderTable(d, g) {
   let h = '<div class="center-box"><div class="cb-info">';
   h += `<div class="cb-round">${esc(g.round_label)}</div>`;
   if (g.family === 'jp') h += `<div>${g.honba} 本場・供託 ${g.sticks}</div>`;
-  else if (g.family === 'am') h += `<div>${g.minval ? `最低 ${g.minval} 分` : '不限分數'}</div>`;
   else if (g.renchan) h += `<div>連莊 ${g.renchan}</div>`;
   h += `<div class="cb-remain">餘 <b>${g.remaining}</b> 張</div>`;
   if (g.family === 'jp') {
@@ -699,6 +694,8 @@ function renderActions(d, g) {
         const n = S.chSel.length;
         h += b('suggest', '幫我選', 'pass');
         h += `<button class="abtn pon" data-act="passsel" ${n === o.need ? '' : 'disabled'}>傳出 ${n}/${o.need}</button>`;
+        // Blind pass: the missing tiles come, unseen, from the ones being passed to me
+        if (o.blind && n < o.need) h += b('blind', `盲傳 ${o.need - n} 張<small>${n ? `＋手牌 ${n} 張` : '全部盲傳'}</small>`, 'chi');
       }
     } else if (o.kind === 'turn') {
       if (o.mahjong) h += b('mahjong', '胡！', 'win');
@@ -1013,13 +1010,11 @@ function currentFamily() {
 }
 
 function openGuide(family, retried) {
-  const d = S.data;
-  const opts = (d && d.game && d.game.opts) || (d && d.options) || S.rules.options;
   family = family || currentFamily();
   const box = $('#guide');
   const scroll = box.dataset.family === family ? ($('.g-body', box) || {}).scrollTop || 0 : 0;
   box.dataset.family = family;
-  box.innerHTML = Guide.html(family, { card: S.info && S.info.am_card, minval: Number(opts.minval) || 0 });
+  box.innerHTML = Guide.html(family, { card: S.info && S.info.am_card });
   box.classList.remove('hidden');
   const body = $('.g-body', box);
   if (body) body.scrollTop = scroll;
@@ -1113,6 +1108,11 @@ function onActionClick(e) {
   if (a === 'passsel') {
     if (S.chSel.length !== o.need) return;
     action = { type: 'pass_tiles', tiles: S.chSel.map(x => x.t) };
+    S.chSel = [];
+  }
+  else if (a === 'blind') {
+    if (!o.blind || S.chSel.length >= o.need) return;
+    action = { type: 'pass_tiles', tiles: S.chSel.map(x => x.t), blind: o.need - S.chSel.length };
     S.chSel = [];
   }
   else if (a.startsWith('vote:')) action = { type: 'vote', yes: a === 'vote:1' };

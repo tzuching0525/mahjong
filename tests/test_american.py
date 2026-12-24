@@ -1,4 +1,5 @@
-"""American mahjong engine tests: card, matcher, Charleston, exposures, jokers, scoring.
+"""American mahjong engine tests: card, matcher, Charleston (with blind passes), exposures,
+jokers, scoring.
 
 Run:  python tests/test_american.py
 """
@@ -72,7 +73,7 @@ def test_matcher():
 
 
 def fresh(seed=1, **opts):
-    o = {'length': 'one', 'charleston': 'none', 'minval': 0}
+    o = {'length': 'one', 'charleston': 'none'}
     o.update(opts)
     return create_game('am4', ['A', 'B', 'C', 'D'], o, seed=seed)
 
@@ -149,14 +150,77 @@ def test_win_and_payment():
     print('win/payment ok')
 
 
-def test_minval_blocks():
-    g = fresh(seed=5, minval=30)
-    g.players[1].hand = tiles('99f 444p 555p 666p 77p')
-    g.players[0].hand = tiles('7p 1m 2m 3m 4m 5m 6m 7m 8m 9m 1s 2s 3s 4s')
-    g.act(0, {'type': 'discard', 'tile': '7p'})
-    o = g.options_for(1)
-    assert not (o and o.get('mahjong')), 'a 25-point hand must not win with minval 30'
-    print('minval ok')
+def all_tiles(g):
+    return Counter(t for p in g.players for t in p.hand) + Counter(g.wall)
+
+
+def test_blind_pass():
+    g = fresh(seed=21, charleston='full')
+    # not allowed on the first right / across
+    assert not g.blind_ok() and 'blind' not in g.options_for(0)
+    p0 = g.players[0]
+    try:
+        g.act(0, {'type': 'pass_tiles', 'tiles': [t for t in p0.hand if t != J][:2], 'blind': 1})
+        raise AssertionError('blind pass on the first right')
+    except am.GameError:
+        pass
+    for _ in range(2):
+        for s in range(4):
+            g.auto_charleston(s)
+    # first left: blind allowed
+    assert g.ch_step == 'L' and g.blind_ok()
+    assert g.options_for(0)['blind'] and g.view(0)['charleston']['blind']
+    before = [Counter(p.hand) for p in g.players]
+    total = all_tiles(g)
+    try:
+        g.act(1, {'type': 'pass_tiles', 'tiles': [t for t in g.players[1].hand if t != J][:3], 'blind': 1})
+        raise AssertionError('4 tiles passed')
+    except am.GameError:
+        pass
+    sel = {}
+    sel[0] = []
+    g.act(0, {'type': 'pass_tiles', 'tiles': [], 'blind': 3})
+    sel[1] = [t for t in g.players[1].hand if t != J][:2]
+    g.act(1, {'type': 'pass_tiles', 'tiles': sel[1], 'blind': 1})
+    for s in (2, 3):
+        sel[s] = [t for t in g.players[s].hand if t != J][:3]
+        g.act(s, {'type': 'pass_tiles', 'tiles': sel[s]})
+    assert g.ch_step == 'vote'
+    rec = {s: Counter(g.players[s].received) for s in range(4)}
+    # left pass: seat s receives from s+1. Seat 0 forwards all 3 it gets (from seat 1) to seat 3;
+    # seat 1 forwards one of seat 2's tiles and keeps the other two.
+    assert rec[0] == Counter()
+    assert Counter(g.players[0].hand) == before[0]
+    assert rec[2] == Counter(sel[3])
+    assert sum(rec[3].values()) == 3 and not (Counter(sel[1]) - rec[3])
+    assert sum(rec[1].values()) == 2 and rec[1] + rec[3] == Counter(sel[1]) + Counter(sel[2])
+    assert all_tiles(g) == total
+    for s in range(4):
+        assert len(g.players[s].hand) == sum(before[s].values())
+    # second Charleston: blind only on the last right
+    for s in range(4):
+        g.act(s, {'type': 'vote', 'yes': True})
+    seen = []
+    while g.stage == 'charleston' and g.ch_step in ('L', 'A', 'R'):
+        seen.append((g.ch_step, g.blind_ok()))
+        for s in range(4):
+            if g.ch_step == 'R':
+                g.act(s, {'type': 'pass_tiles', 'tiles': [], 'blind': 3})   # everyone blind: no change
+            else:
+                g.auto_charleston(s)
+        if seen[-1][0] == 'A':
+            hands = [Counter(p.hand) for p in g.players]
+    assert seen == [('L', False), ('A', False), ('R', True)], seen
+    assert [Counter(p.hand) for p in g.players] == hands
+    assert g.ch_step == 'cvote' and not g.blind_ok()
+    assert all_tiles(g) == total
+    # 'one' mode: its left pass is the first left, so blind is allowed there
+    g1 = fresh(seed=22, charleston='one')
+    for _ in range(2):
+        for s in range(4):
+            g1.auto_charleston(s)
+    assert g1.ch_step == 'L' and g1.blind_ok()
+    print('blind pass ok')
 
 
 def test_expose_and_swap():
@@ -198,10 +262,10 @@ def test_expose_and_swap():
     print('expose/swap ok')
 
 
-def play(seed, minval=0, charleston='full'):
+def play(seed, charleston='full'):
     rng = random.Random(seed)
     g = create_game('am4', ['A', 'B', 'C', 'D'],
-                    {'length': 'east', 'charleston': charleston, 'minval': minval}, seed=seed)
+                    {'length': 'east', 'charleston': charleston}, seed=seed)
     wins = draws = 0
     for _ in range(20000):
         if g.phase == 'over':
@@ -216,9 +280,15 @@ def play(seed, minval=0, charleston='full'):
                 g.act(s, {'type': 'ready'})
             continue
         if g.stage == 'charleston':
+            total = all_tiles(g)
             for s in range(4):
                 if g.stage == 'charleston' and not g.ch_done(s):
-                    g.auto_charleston(s)
+                    if g.blind_ok() and rng.random() < 0.4:
+                        b = rng.randint(1, 3)
+                        g.act(s, {'type': 'pass_tiles', 'tiles': g.worst_tiles(g.players[s], 3 - b), 'blind': b})
+                    else:
+                        g.auto_charleston(s)
+            assert all_tiles(g) == total
             continue
         if g.stage == 'turn':
             s = g.turn
@@ -255,7 +325,7 @@ def play(seed, minval=0, charleston='full'):
 def test_random_matches():
     tw = td = 0
     for seed in range(12):
-        w, d = play(seed, minval=[0, 30, 35, 40][seed % 4], charleston=['full', 'one', 'none'][seed % 3])
+        w, d = play(seed, charleston=['full', 'one', 'none'][seed % 3])
         tw += w
         td += d
     print('random matches ok: %d wins, %d wall games' % (tw, td))
@@ -276,7 +346,7 @@ if __name__ == '__main__':
     test_matcher()
     test_charleston()
     test_win_and_payment()
-    test_minval_blocks()
+    test_blind_pass()
     test_expose_and_swap()
     test_views_midgame()
     test_random_matches()

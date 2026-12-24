@@ -1,8 +1,9 @@
 """American-style mahjong for 4 players, played with our own original hand card.
 
 The official NMJL card is copyrighted and sold every year, so this game uses a card
-written for this project instead: same mechanics (fixed hand patterns, 14 tiles,
-jokers, Charleston, exposures, a minimum hand value), different hands.
+written for this project instead: the standard mechanics (fixed hand patterns,
+14 tiles, jokers, the Charleston with blind passes and the courtesy pass, exposures,
+joker redemption), different hands.
 
 Tiles (152): the 136 usual tiles, 8 flowers (all alike, code '9f') and 8 jokers ('1j').
 Card patterns use suit letters A/B/C (three different suits), digits for numbers
@@ -14,6 +15,7 @@ import random
 import time
 from collections import Counter
 
+from .errors import GameError
 from .tiles import WIND_CN, code as tcode, kind as tkind, tile_name as ttile_name
 
 FLOWER, JOKER = 34, 35
@@ -27,7 +29,6 @@ SIZE_EVENT = {3: 'pon', 4: 'kan', 5: 'quint'}
 LENGTHS = {'one': ('單局', 0), 'east': ('一圈（4 局）', 1), 'south': ('兩圈（8 局）', 2),
            'full': ('四圈（16 局）', 4)}
 CHARLESTON = ('full', 'one', 'none')
-MINVALS = (0, 30, 35, 40)
 
 # ---------------------------------------------------------------------- the card
 # (id, name, pattern, value, concealed, numbers-may-shift, note)
@@ -244,10 +245,6 @@ def distance(inst, counts, jokers, exposures):
 
 
 # ---------------------------------------------------------------------- game
-class GameError(Exception):
-    pass
-
-
 class Player:
     def __init__(self, seat, name):
         self.seat = seat
@@ -265,6 +262,7 @@ class Player:
         self.riichi = False
         self.received = []        # tiles just received in the Charleston (highlighted)
         self.ch_sel = None
+        self.ch_blind = 0         # tiles passed on blind (unseen) in this Charleston step
         self.ch_vote = None
         self.courtesy = None
 
@@ -292,10 +290,6 @@ class AmericanGame:
             self.opts['length'] = 'east'
         if self.opts.get('charleston') not in CHARLESTON:
             self.opts['charleston'] = 'full'
-        try:
-            self.minval = int(self.opts.get('minval') or 0)
-        except (TypeError, ValueError):
-            self.minval = 0
         self.rng = random.Random(seed)
         self.players = [Player(i, nm) for i, nm in enumerate(names)]
         self.seq = 0
@@ -345,8 +339,7 @@ class AmericanGame:
 
     def eligible(self, p, exposing=False):
         exposed = exposing or bool(p.melds)
-        return [i for i in ALL_INSTS
-                if i.hand.value >= self.minval and not (exposed and i.hand.concealed)]
+        return [i for i in ALL_INSTS if not (exposed and i.hand.concealed)]
 
     # ------------------------------------------------------------- hand setup
     def start_hand(self):
@@ -398,10 +391,17 @@ class AmericanGame:
             return 'vote'
         return 2 if 'vote' in self.ch_steps[:self.ch_i] else 1
 
+    def blind_ok(self):
+        """Blind passing is allowed on the last pass of each Charleston:
+        the first left and the second (last) right."""
+        step = self.ch_step
+        return (step == 'L' and self.ch_round() == 1) or (step == 'R' and self.ch_round() == 2)
+
     def ch_label(self):
         step = self.ch_step
         if step in PASS_OFFSET:
-            return '換牌第%s輪：選 3 張傳給%s' % ('一' if self.ch_round() == 1 else '二', PASS_NAME[step])
+            return '換牌第%s輪：選 3 張傳給%s%s' % ('一' if self.ch_round() == 1 else '二', PASS_NAME[step],
+                                            '（可以盲傳）' if self.blind_ok() else '')
         if step == 'vote':
             return '要不要再換第二輪？（只要有一個人不要就不換）'
         if step == 'cvote':
@@ -435,6 +435,7 @@ class AmericanGame:
         step = self.ch_step
         for p in self.players:
             p.ch_sel = None
+            p.ch_blind = 0
             if step == 'vote':
                 p.ch_vote = None
             if step == 'cvote':
@@ -464,7 +465,15 @@ class AmericanGame:
             if t != 'pass_tiles':
                 raise GameError('現在要選牌傳出')
             tiles = [str(x) for x in (a.get('tiles') or [])]
-            need = self.ch_need(seat)
+            try:
+                blind = int(a.get('blind') or 0)
+            except (TypeError, ValueError):
+                raise GameError('盲傳張數錯誤')
+            if blind and not self.blind_ok():
+                raise GameError('這一次不能盲傳')
+            if not 0 <= blind <= 3:
+                raise GameError('盲傳張數錯誤')
+            need = self.ch_need(seat) - blind
             if len(tiles) != need:
                 raise GameError('要選 %d 張' % need)
             if any(x == JOKER_CODE for x in tiles):
@@ -474,6 +483,7 @@ class AmericanGame:
                 if have[x] < c:
                     raise GameError('手上沒有這張牌')
             p.ch_sel = tiles
+            p.ch_blind = blind
         elif step == 'vote':
             if t != 'vote':
                 raise GameError('請先投票')
@@ -495,17 +505,19 @@ class AmericanGame:
         step = self.ch_step
         if step in PASS_OFFSET or step == 'cpass':
             off = PASS_OFFSET.get(step, 2)
+            got = self.resolve_passes(off)
             for p in self.players:
                 for x in p.ch_sel:
                     p.hand.remove(x)
             for p in self.players:
-                q = self.players[(p.seat + off) % self.n]
-                q.received = list(p.ch_sel)
-                q.hand.extend(p.ch_sel)
+                p.received = got[p.seat]
+                p.hand.extend(got[p.seat])
             if step == 'cpass':
                 self.log('禮貌換牌完成')
             else:
-                self.log('換牌：大家傳 3 張給%s' % PASS_NAME[step])
+                blinds = ['%s 盲傳 %d 張' % (p.name, p.ch_blind) for p in self.players if p.ch_blind]
+                self.log('換牌：大家傳 3 張給%s%s' % (PASS_NAME[step],
+                                                 '（%s）' % '、'.join(blinds) if blinds else ''))
             self.add_event('pass3', self.dealer)
         elif step == 'vote':
             if all(p.ch_vote for p in self.players):
@@ -521,6 +533,41 @@ class AmericanGame:
                 if k:
                     self.log('%s 和 %s 禮貌換 %d 張' % (self.name(a), self.name(b), k))
         self.next_step()
+
+    def resolve_passes(self, off):
+        """Tiles each seat receives in one Charleston pass, by seat.
+
+        A seat passes its chosen tiles (p.ch_sel) plus p.ch_blind tiles taken, unseen,
+        from the ones being passed to it in this same pass (a blind pass). Which of the
+        incoming tiles go on blind is random; the seat keeps and sees the rest.
+        """
+        n = self.n
+        src = lambda s: (s - off) % n          # the seat that passes to s
+        size = [len(p.ch_sel) + p.ch_blind for p in self.players]
+        any_blind = any(p.ch_blind for p in self.players)
+        perm = {}
+        for p in self.players:
+            order = list(range(size[src(p.seat)]))
+            if any_blind:
+                self.rng.shuffle(order)
+            perm[p.seat] = order               # incoming slot j of p = outgoing slot order[j] of src(p)
+
+        def tile_at(s, k):
+            # The real tile in outgoing slot k of seat s: its own picks first, then the
+            # incoming slots it forwards blind. Every kept slot ends at someone's own pick.
+            for _ in range(4 * n):
+                own = self.players[s].ch_sel
+                if k < len(own):
+                    return own[k]
+                k, s = perm[s][k - len(own)], src(s)
+            return None
+
+        got = {}
+        for p in self.players:
+            r = src(p.seat)
+            got[p.seat] = [t for t in (tile_at(r, perm[p.seat][j]) for j in range(p.ch_blind, size[r]))
+                           if t is not None]
+        return got
 
     def auto_charleston(self, seat):
         p = self.players[seat]
@@ -621,6 +668,8 @@ class AmericanGame:
                 o['max'] = min(3, sum(1 for x in self.players[seat].hand if x != JOKER_CODE))
             else:
                 o['need'] = self.ch_need(seat)
+                if self.blind_ok():
+                    o['blind'] = True
             return o
         if self.stage == 'turn':
             return self.turn_options(seat) if seat == self.turn else None
@@ -1065,7 +1114,7 @@ class AmericanGame:
         if self.phase == 'playing' and self.stage == 'charleston':
             ch = {'step': self.ch_step, 'label': self.ch_label(), 'round': self.ch_round(),
                   'waiting': sum(1 for s in range(self.n) if not self.ch_done(s)),
-                  'need': self.ch_need(seat), 'done': self.ch_done(seat),
+                  'need': self.ch_need(seat), 'done': self.ch_done(seat), 'blind': self.blind_ok(),
                   'courtesy': [p.courtesy for p in self.players] if self.ch_step == 'cpass' else None}
         return {
             'variant': self.variant, 'family': self.family, 'n': self.n, 'me': seat,
@@ -1087,5 +1136,4 @@ class AmericanGame:
             'result': self.result if self.phase in ('result', 'over') else None,
             'final': self.final,
             'opts': self.opts,
-            'minval': self.minval,
         }

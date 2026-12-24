@@ -183,27 +183,26 @@
     return sym + s;
   }
 
-  function cardHandHTML(hd, minval, done) {
+  function cardHandHTML(hd, done) {
     const groups = hd.tokens.map(tok => {
       const tiles = [];
       for (const [sym, cnt] of tok.runs) for (let i = 0; i < cnt; i++) tiles.push(cardTile(sym, tok.suit));
       return `<span class="g-grp s${tok.suit || 'x'}">${tiles.map(t => tileHTML(t)).join('')}</span>`;
     }).join('');
-    const low = minval && hd.value < minval;
     const chips = [];
     if (hd.shift) chips.push('數字可平移');
     if (hd.free) chips.push('任一數字');
-    return `<div class="am-hand ${low ? 'low' : ''} ${done ? 'mine' : ''}">` +
+    return `<div class="am-hand ${done ? 'mine' : ''}">` +
       `<div class="am-top"><span class="am-id">${hd.id}</span><b>${esc2(hd.name)}</b>` +
       `<span class="am-val">${hd.value}</span><span class="am-xc ${hd.concealed ? 'c' : 'x'}">${hd.concealed ? 'C 門清' : 'X 可碰'}</span>` +
-      (low ? '<span class="am-low">低於最低分</span>' : '') + '</div>' +
+      '</div>' +
       `<div class="g-ex am-tiles">${groups}</div>` +
       `<div class="am-note">${chips.map(c => `<span class="am-chip">${c}</span>`).join('')}${esc2(hd.note || '')}</div></div>`;
   }
   const esc2 = s => String(s ?? '').replace(/[&<>"']/g,
     c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
-  function amHTML(card, minval) {
+  function amHTML(card) {
     if (!card) return '<p>牌型卡載入中…</p>';
     let h = '<div class="g-intro">美國麻將只能用<b>卡上的牌型</b>胡牌（每局 14 張）。' +
       '圖上的花色只是範例：<b>不同顏色框＝不同花色</b>，可以換成任何花色組合；龍跟花色配對：<b>中＝萬、發＝條、白＝筒</b>。' +
@@ -212,8 +211,14 @@
     h += '<div class="am-legend"><span class="g-grp sA">A 第一種花色</span><span class="g-grp sB">B 第二種</span><span class="g-grp sC">C 第三種</span></div>';
     for (const sec of card.sections) {
       h += `<section class="g-sec"><h3>${esc2(sec.title)}</h3>${sec.sub ? `<p class="g-sub">${esc2(sec.sub)}</p>` : ''}<div class="am-list">` +
-        sec.hands.map(hd => cardHandHTML(hd, minval)).join('') + '</div></section>';
+        sec.hands.map(hd => cardHandHTML(hd)).join('') + '</div></section>';
     }
+    h += '<section class="g-sec"><h3>換牌（開局）</h3><ul class="g-ul">' +
+      '<li><b>第一輪（一定要換）</b>：每人選 3 張，依序傳給右家 → 對家 → 左家。</li>' +
+      '<li><b>第二輪（可以不換）</b>：四家都同意才換，順序反過來：左家 → 對家 → 右家。只要一人不要就跳過。</li>' +
+      '<li><b>盲傳</b>：每一輪的最後一次（第一輪傳左家、第二輪傳右家），可以把這次別人傳給你的牌不看，拿 1～3 張直接傳出去，不夠的從手牌補滿 3 張。</li>' +
+      '<li><b>禮貌換牌（可以不換）</b>：最後跟對家互換 0～3 張，兩人說的張數取比較少的。</li>' +
+      '<li>百搭不能傳出。房主可以改成「只換第一輪」或「不換牌」。</li></ul></section>';
     h += '<section class="g-sec"><h3>結算</h3><ul class="g-ul">' +
       '<li>胡別人打的牌：放槍的人付 <b>2 倍</b>分數，另外兩家各付 1 倍。</li>' +
       '<li>自摸：三家各付 <b>2 倍</b>。</li>' +
@@ -225,7 +230,7 @@
   const TABS = [['jp', '日麻役種'], ['tw', '台麻台數'], ['am', '美麻牌型卡']];
 
   function html(family, ctx = {}) {
-    const body = family === 'tw' ? twHTML() : family === 'am' ? amHTML(ctx.card, ctx.minval) : jpHTML();
+    const body = family === 'tw' ? twHTML() : family === 'am' ? amHTML(ctx.card) : jpHTML();
     const tabs = TABS.map(([k, l]) => `<button class="g-tab ${k === family ? 'on' : ''}" data-guide="${k}">${l}</button>`).join('');
     return `<div class="modal-card guide-card"><div class="g-head"><div class="g-tabs">${tabs}</div>` +
       '<button class="icon-btn g-close" data-close-guide title="關閉">✕</button></div>' +

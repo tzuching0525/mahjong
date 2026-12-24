@@ -85,11 +85,6 @@ def clean_options(variant, options):
     o['red'] = bool(options.get('red', True))
     if options.get('charleston') in american.CHARLESTON:
         o['charleston'] = options['charleston']
-    try:
-        mv = int(options.get('minval', 0))
-    except (TypeError, ValueError):
-        mv = 0
-    o['minval'] = mv if mv in american.MINVALS else 0
     return o
 
 
