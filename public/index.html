@@ -92,22 +92,19 @@
       </div>
       <button id="btn-menu" class="icon-btn phone-only" title="設定">⚙</button>
       <button id="btn-guide" class="icon-btn guide-btn" title="役種表">役</button>
-      <button id="btn-log" class="icon-btn" title="紀錄與聊天">☰</button>
+      <button class="icon-btn chat-btn desk-only" title="聊天" data-open-chat>💬<span class="cbadge hidden" data-chat-count></span></button>
+      <button id="btn-log" class="icon-btn" title="牌局紀錄">☰</button>
       <button id="btn-help" class="icon-btn" title="操作說明">？</button>
       <button id="btn-exit" class="icon-btn" title="離開">⎋</button>
     </div>
   </div>
 
   <div id="stage"><div id="table"></div></div>
+  <button class="icon-btn chat-btn phone-only" id="btn-chat-phone" title="聊天" data-open-chat>💬<span class="cbadge hidden" data-chat-count></span></button>
 
   <aside id="sidelog">
     <div class="sl-title">牌局紀錄</div>
     <div id="log-list" class="log-list"></div>
-    <div id="game-chat" class="chat-list mini"></div>
-    <form class="chat-form" data-chat>
-      <input maxlength="120" placeholder="聊天…">
-      <button class="btn">送</button>
-    </form>
   </aside>
 
   <div id="hintbox" class="hidden"></div>
@@ -119,18 +116,39 @@
 </section>
 
 <div id="modal" class="hidden"></div>
+
+<!-- 局中聊天：在結算畫面上面也能用 -->
+<div id="chatbox" class="hidden">
+  <div class="cx-head"><b>聊天</b><button class="icon-btn" data-close-chat title="關閉">✕</button></div>
+  <div id="game-chat" class="chat-list"></div>
+  <div class="cx-quick">
+    <button class="btn mini" data-quick="快一點～">快一點～</button>
+    <button class="btn mini" data-quick="好牌！">好牌！</button>
+    <button class="btn mini" data-quick="哈哈哈">哈哈哈</button>
+    <button class="btn mini" data-quick="不好意思">不好意思</button>
+    <button class="btn mini" data-quick="謝謝">謝謝</button>
+    <button class="btn mini" data-quick="再來一局！">再來一局！</button>
+  </div>
+  <form class="chat-form" data-chat>
+    <input maxlength="120" placeholder="說點什麼…">
+    <button class="btn">送出</button>
+  </form>
+</div>
 <div id="modal-tab" class="hidden"><button class="btn primary">顯示結果</button></div>
 
 <div id="help" class="hidden">
   <div class="modal-card help-card">
     <h2>怎麼玩</h2>
     <ul>
-      <li><b>打牌：</b>輪到你時，<b>點一下</b>選牌（牌會浮起），<b>再點一次</b>就打出去。電腦上也可以直接雙擊。</li>
+      <li><b>打牌：</b>輪到你時，<b>點一下</b>選牌（牌會浮起），<b>再點一次</b>就打出去；也可以把牌<b>往上滑</b>出去。</li>
+      <li><b>摸切：</b>在牌桌或畫面空白的地方<b>連點兩下</b>，就會打出剛摸到的那張牌。</li>
       <li><b>綠色圓點</b>：打出這張之後會聽牌。選起來時畫面左邊會顯示「聽哪些牌、還剩幾張」。</li>
       <li><b>吃／碰／槓／胡：</b>別人打出你能用的牌時，畫面右邊（電腦在右下角）會跳出按鈕；不要就按「過」。</li>
       <li><b>立直（日麻）：</b>按「立直」後只有能立直的牌會亮起，選一張打出即可；立直後會自動摸切。</li>
       <li><b>自動胡／不吃碰：</b>電腦在右上角，手機在左上角的 ⚙ 裡。開了「不吃碰」後，只有能胡時才會問你。</li>
-      <li><b>手機：</b>牌桌只支援橫向。Android 可以在 ⚙ 裡開「全螢幕」，畫面會更大。</li>
+      <li><b>手機：</b>牌桌一律是橫向的：直著拿手機時，畫面會自動轉成橫的，把手機轉過來就好。Android 可以在 ⚙ 裡開「全螢幕」，畫面會更大。</li>
+      <li><b>分差：</b>點一下分數（牌桌中間或自己的分數），其他人的分數會暫時改成跟你差多少（＋比你多、−比你少），6 秒後恢復。</li>
+      <li><b>聊天：</b>按 💬 打字或用快速短語；有人說話時，牌桌上他的位置會跳出對話框。</li>
       <li><b>看牌：</b>選起一張牌時，桌上相同的牌會一起亮起，方便算還剩幾張。認不出筒子、條子的話，打開「牌面數字」（電腦在右上角，手機在 ⚙ 裡）。</li>
       <li><b>有人斷線：</b>斷線超過 20 秒會先自動代打（摸什麼打什麼、不吃碰），回來後自動交還。</li>
       <li><b>斷線：</b>重新整理即可回來；若關掉了分頁，用<b>同一個暱稱</b>重新加入同一個房號就能拿回座位。</li>
@@ -147,12 +165,6 @@
 </div>
 
 <div id="guide" class="hidden"></div>
-
-<div id="rotate-tip" class="hidden">
-  <div>📱↻</div>
-  <p>請把手機轉成<b>橫向</b></p>
-  <p class="muted small">牌桌只支援橫向畫面。轉過來就會回到遊戲，不會影響牌局。</p>
-</div>
 
 <div id="toast"></div>
 

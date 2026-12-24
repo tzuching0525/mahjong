@@ -37,6 +37,9 @@ const S = {
   prefs: Object.assign({ autoWin: false, noCall: false, sound: true, nums: false }, safeJSON(localStorage.getItem('mj_prefs'))),
   rules: { variant: 'jp4', options: { length: 'east', timer: 0, red: true, base: 300, tai: 100, charleston: 'full' } },
   chSel: [], chKey: null,
+  drag: null, handDirty: false, noClickUntil: 0, lastTap: null, drawKey: null,
+  showDiff: false, diffTimer: null, chatSeenT: null, unread: 0, rotated: false,
+  tableKey: null, handKey: null, modalFoot: null,
 };
 
 /* ------------------------------------------------------------------ tiles */
@@ -97,7 +100,8 @@ function saveSession(room, token) {
 function clearSession(msg) {
   sessionStorage.removeItem('mj_session');
   stopNet();
-  Object.assign(S, { room: null, token: null, data: null, seenSeq: null, sel: null, riichiMode: false, rulesKey: null });
+  Object.assign(S, { room: null, token: null, data: null, seenSeq: null, sel: null, riichiMode: false, rulesKey: null,
+    tableKey: null, handKey: null, modalKey: null, modalFoot: null, chatSeenT: null, unread: 0, drawKey: null });
   history.replaceState(null, '', '/');
   hideModal();
   showScreen('home');
@@ -187,7 +191,9 @@ function loadInfo() {
 /* ------------------------------------------------------------------ ui helpers */
 function showScreen(name) {
   for (const s of ['home', 'lobby', 'game']) $('#screen-' + s).classList.toggle('hidden', s !== name);
-  checkRotate();
+  if (name !== 'game') $('#chatbox').classList.add('hidden');
+  // the game screen turns on an upright phone; home and lobby stay upright for typing
+  if (S.rotated !== wantRotate()) applyRotation();
 }
 
 let toastTimer = null;
@@ -394,7 +400,39 @@ function posOf(g, seat) {
    only as much width as it needs; the strips left and right of it hold the menu, my status,
    hints and the call buttons. Everything else (tablets, computers) keeps the square table. */
 function isPhone() {
-  return window.innerHeight <= 500 && window.innerWidth > window.innerHeight;
+  return vpH() <= 500 && vpW() > vpH();
+}
+
+/* A phone held upright shows the table turned a quarter turn (body.rotated), so the game is
+   landscape no matter how the phone is held, even with the screen rotation lock on. The page
+   then works in "app" coordinates: vpW() x vpH() is the landscape size, and appRect/appPoint
+   turn the browser's screen coordinates into it. */
+function wantRotate() {
+  const inGame = !$('#screen-game').classList.contains('hidden');
+  return inGame && window.innerWidth < window.innerHeight && window.innerWidth < 600;
+}
+const vpW = () => S.rotated ? window.innerHeight : window.innerWidth;
+const vpH = () => S.rotated ? window.innerWidth : window.innerHeight;
+
+function applyRotation() {
+  S.rotated = wantRotate();
+  const b = document.body;
+  b.classList.toggle('rotated', S.rotated);
+  Object.assign(b.style, S.rotated
+    ? { width: innerHeight + 'px', height: innerWidth + 'px', transform: `translateX(${innerWidth}px) rotate(90deg)` }
+    : { width: '', height: '', transform: '' });
+  setVars({ vw: vpW() / 100, vh: vpH() / 100 });
+}
+
+function appPoint(x, y) {
+  return S.rotated ? { x: y, y: window.innerWidth - x } : { x, y };
+}
+
+function appRect(el) {
+  const r = el.getBoundingClientRect();
+  if (!S.rotated) return r;
+  const W = window.innerWidth;
+  return { left: r.top, right: r.bottom, top: W - r.right, bottom: W - r.left, width: r.height, height: r.width };
 }
 
 function safeInsets() {
@@ -407,13 +445,19 @@ function safeInsets() {
     document.body.appendChild(p);
   }
   const cs = getComputedStyle(p);
-  return { l: parseFloat(cs.paddingLeft) || 0, r: parseFloat(cs.paddingRight) || 0, b: parseFloat(cs.paddingBottom) || 0 };
+  const px = k => parseFloat(cs['padding' + k]) || 0;
+  // turned a quarter turn: the screen's top edge is the game's left edge, its bottom the right
+  if (S.rotated) return { l: px('Top'), r: px('Bottom'), b: px('Left') };
+  return { l: px('Left'), r: px('Right'), b: px('Bottom') };
 }
+
+// Room for the drawn tile is kept even before it arrives, so drawing never moves the hand.
+const drawSlot = g => !!g.drawn || g.hand.length % 3 === 1;
 
 function handUnits(g) {
   if (!g) return 16;
   const me = g.players[g.me];
-  let units = g.hand.length + (g.drawn ? 1.35 : 0) + 0.6;
+  let units = g.hand.length + (drawSlot(g) ? 1.35 : 0) + 0.6;
   for (const m of me.melds) units += 0.78 * (m.tiles.length + (m.side >= 0 ? 0.37 : 0)) + 0.35;
   return units + me.flowers.length * 0.62 + (me.kita ? 1.2 : 0) + (me.melds.length ? 0.4 : 0);
 }
@@ -425,7 +469,7 @@ function setVars(vars) {
 
 function layout() {
   const d = S.data, g = d && d.game;
-  const W = window.innerWidth, H = window.innerHeight;
+  const W = vpW(), H = vpH();
   S.phone = isPhone();
   document.body.classList.toggle('phone', S.phone);
   if (S.phone) return layoutPhone(g, W, H);
@@ -526,6 +570,7 @@ function renderGame(d) {
   applyMatches();
   renderModal(d, g);
   handleEvents(g);
+  handleChat(d);
   handleAuto(g);
   handleSound(g);
   S.deadlineAt = g.deadline != null ? Date.now() + g.deadline * 1000 : null;
@@ -545,12 +590,18 @@ function renderTable(d, g) {
   }
   h += '</div></div>';
 
+  const myScore = g.players[g.me].score;
   for (const p of g.players) {
     const pos = posOf(g, p.seat);
     const isTurn = g.phase === 'playing' && g.stage === 'turn' && g.turn === p.seat;
     h += `<div class="zone z-${pos}">`;
-    h += `<div class="seat-tag ${isTurn ? 'turn' : ''}"><span class="wd ${p.dealer ? 'dealer' : ''}">${WIND[p.wind]}</span>` +
-      `<span class="sc">${fmt(p.score)}</span></div>`;
+    // tapping a score shows, for a few seconds, how far each other player is above or below me
+    let sc = `<span class="sc">${fmt(p.score)}</span>`;
+    if (S.showDiff && p.seat !== g.me) {
+      const v = p.score - myScore;
+      sc = `<span class="sc diff ${v > 0 ? 'plus' : v < 0 ? 'minus' : ''}">${v > 0 ? '+' : v < 0 ? '−' : '±'}${fmt(Math.abs(v))}</span>`;
+    }
+    h += `<div class="seat-tag ${isTurn ? 'turn' : ''}" data-diff title="點一下看分差"><span class="wd ${p.dealer ? 'dealer' : ''}">${WIND[p.wind]}</span>${sc}</div>`;
     if (p.riichi) h += '<div class="riichi-stick"></div>';
     h += `<div class="pond">${pondHTML(p, g)}</div>`;
     if (pos !== 'bottom') h += ohandHTML(p, pos);
@@ -564,9 +615,18 @@ function renderTable(d, g) {
   }
   h += '<div id="callout-layer"></div>';
   const table = $('#table');
+  if (h === S.tableKey && table.firstChild) return;   // nothing changed: keep the tiles as they are
+  S.tableKey = h;
   const keep = $('#callout-layer', table);
   table.innerHTML = h;
   if (keep) $('#callout-layer', table).replaceWith(keep);
+}
+
+function toggleDiff(on) {
+  S.showDiff = on ?? !S.showDiff;
+  clearTimeout(S.diffTimer);
+  if (S.showDiff) S.diffTimer = setTimeout(() => toggleDiff(false), 6000);
+  if (S.data && S.data.game) { renderTable(S.data, S.data.game); renderStatus(S.data, S.data.game); applyMatches(); }
 }
 
 function pondHTML(p, g) {
@@ -589,7 +649,8 @@ function pondHTML(p, g) {
 function ohandHTML(p, pos) {
   const n = p.count;
   const sep = n % 3 === 2;
-  let units = n + (sep ? 0.35 : 0);
+  const slot = n % 3 === 1;   // waiting to draw: keep the drawn tile's place, so the hand does not move
+  let units = n + 0.35 + (slot ? 1 : 0);
   for (const m of p.melds) units += m.tiles.length + (m.side >= 0 ? 0.37 : 0) + 0.3;
   units += p.flowers.length * 0.8 + (p.flowers.length ? 0.3 : 0) + (p.kita ? 1.5 : 0);
   const fit = S.ohandFit || { top: S.tableSize * 0.72, side: S.tableSize * 0.72, cap: S.tableSize * 0.034 };
@@ -599,6 +660,7 @@ function ohandHTML(p, pos) {
     if (sep && i === n - 1) h += '<div class="gap"></div>';
     h += tileHTML(null);
   }
+  if (slot) h += '<div class="gap"></div>' + tileHTML(null, 'ph');
   h += '</div>' + p.melds.map(meldHTML).join('');
   if (p.flowers.length) h += `<div class="flw">${p.flowers.map(f => tileHTML(f)).join('')}</div>`;
   if (p.kita) h += `<div class="kita-badge">北×${p.kita}</div>`;
@@ -626,15 +688,30 @@ function renderHand(d, g) {
     return tileHTML(t, cls.join(' '), `data-key="${key}" data-t="${t}"`);
   };
   let h = g.hand.map((t, i) => one(t, 'h' + i)).join('');
-  if (g.drawn) h += `<div class="drawn">${one(g.drawn, 'd')}</div>`;
+  if (g.drawn) {
+    // the drawn tile drops in once, when it arrives (not on every redraw)
+    const dk = [g.round_label, g.remaining, g.drawn].join('|');
+    const fresh = dk !== S.drawKey;
+    S.drawKey = dk;
+    h += `<div class="drawn ${fresh ? 'fresh' : ''}">${one(g.drawn, 'd')}</div>`;
+  } else if (drawSlot(g)) {
+    h += `<div class="drawn ph">${tileHTML(null)}</div>`;   // empty slot: the hand stays put
+  }
   if (me.melds.length || me.flowers.length || me.kita) {
     h += '<div class="my-melds">' + me.melds.map(meldHTML).join('');
     if (me.flowers.length) h += `<div class="my-flw">${me.flowers.map(f => tileHTML(f)).join('')}</div>`;
     if (me.kita) h += `<div class="kita-badge">北×${me.kita}</div>`;
     h += '</div>';
   }
+  const cls = (myTurn || picking ? 'myturn' : '') + (S.riichiMode ? ' riichi-mode' : '');
+  // A tile being dragged must not be swapped out under the finger: redraw after the drop.
+  if (S.drag && S.drag.active) { S.handDirty = true; return; }
+  S.handDirty = false;
+  const key = cls + h.replace(' fresh', '');
+  if (key === S.handKey && el.firstChild) return;
+  S.handKey = key;
   el.innerHTML = h;
-  el.className = (myTurn || picking ? 'myturn' : '') + (S.riichiMode ? ' riichi-mode' : '');
+  el.className = cls;
 }
 
 function renderStatus(d, g) {
@@ -649,7 +726,7 @@ function renderStatus(d, g) {
   } else if (g.phase === 'playing') {
     if (o && o.kind === 'turn') {
       go = true;
-      msg = S.riichiMode ? '選一張亮起的牌宣告立直' : (me.riichi ? '立直中' : '輪到你：點牌選取，再點一次打出');
+      msg = S.riichiMode ? '選一張亮起的牌宣告立直' : (me.riichi ? '立直中' : '輪到你：點兩下或往上滑出牌');
     } else if (o && o.kind === 'call') {
       go = true;
       msg = S.phone ? '可以鳴牌／胡牌 → 看右邊按鈕' : '可以鳴牌／胡牌 → 看右下角按鈕';
@@ -661,7 +738,7 @@ function renderStatus(d, g) {
   }
   $('#mystatus').innerHTML =
     `<span class="me-wind ${me.dealer ? 'dealer' : ''}">${WIND[me.wind]}${me.dealer ? '・莊' : ''}</span>` +
-    `<span>${esc(me.name)}</span><span>${fmt(me.score)}</span>` +
+    `<span>${esc(me.name)}</span><span class="my-sc ${S.showDiff ? 'on' : ''}" data-diff title="點一下看分差">${fmt(me.score)}</span>` +
     (me.riichi ? '<span class="chip">立直</span>' : '') +
     `<span class="msg ${go ? 'go' : ''}">${msg}</span><span class="timer hidden" id="timer"></span>`;
 }
@@ -773,18 +850,18 @@ function renderHint(g) {
   box.classList.toggle('tap', am && !amRoomy());
   box.classList.toggle('big', big);
   const reset = { top: '', bottom: '', left: '', right: '', maxHeight: '', maxWidth: '', width: '' };
-  const side = (innerWidth - (S.tableW || 0)) / 2;
+  const side = (vpW() - (S.tableW || 0)) / 2;
   // Phones: the hint sits in the left strip right under my status and may not grow over it.
   if (big && S.phone) {
     const pw = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--panelW')) || 0;
     Object.assign(box.style, reset, { top: '8px', bottom: 'auto', left: Math.max(4, pw - 40) + 'px', right: Math.max(4, pw - 40) + 'px', maxWidth: 'none' });
   } else if (big) {
-    const w = Math.min(470, innerWidth - 20);
-    Object.assign(box.style, reset, { top: (S.topH || 44) + 12 + 'px', bottom: 'auto', left: (innerWidth - w) / 2 + 'px', width: w + 'px', maxWidth: 'none' });
+    const w = Math.min(470, vpW() - 20);
+    Object.assign(box.style, reset, { top: (S.topH || 44) + 12 + 'px', bottom: 'auto', left: (vpW() - w) / 2 + 'px', width: w + 'px', maxWidth: 'none' });
   } else if (S.phone && h) {
-    const top = $('#mystatus').getBoundingClientRect().bottom + 6;
+    const top = appRect($('#mystatus')).bottom + 6;
     const handH = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--handH')) || 0;
-    Object.assign(box.style, reset, { top: top + 'px', bottom: 'auto', maxHeight: Math.max(40, innerHeight - handH - 4 - top) + 'px' });
+    Object.assign(box.style, reset, { top: top + 'px', bottom: 'auto', maxHeight: Math.max(40, vpH() - handH - 4 - top) + 'px' });
   } else if (g.family === 'am' && h && side >= 330) {
     // American hints stay up all hand: use the empty strip right of the table
     Object.assign(box.style, reset, { left: 'auto', right: '12px', top: (S.topH || 44) + 12 + 'px', bottom: 'auto', maxWidth: Math.min(420, side - 24) + 'px' });
@@ -795,7 +872,7 @@ function renderHint(g) {
 
 // Desktop with room beside the table shows the American hints in full; phones and narrow
 // windows show only the hand names, and a tap opens the tiles over the table.
-const amRoomy = () => !S.phone && (innerWidth - (S.tableW || 0)) / 2 >= 330;
+const amRoomy = () => !S.phone && (vpW() - (S.tableW || 0)) / 2 >= 330;
 
 function amHintHTML(g) {
   const hints = g.hints || {};
@@ -834,10 +911,61 @@ function renderLog(d, g) {
     list.innerHTML = html;
     if (atBottom) list.scrollTop = list.scrollHeight;
   }
-  renderChat($('#game-chat'), d.chat);
   const side = $('#sidelog');
   side.classList.toggle('collapsed', S.wideLog ? S.logOpen === 'closed' : S.logOpen !== 'open');
   side.classList.toggle('floating', !S.wideLog);
+}
+
+/* In-game chat: the 💬 panel, plus a speech bubble next to whoever spoke, so nobody has to
+   keep the panel open to notice. Messages from before this page loaded are not news. */
+function handleChat(d) {
+  const chat = d.chat || [];
+  renderChat($('#game-chat'), chat);
+  const last = chat.length ? chat[chat.length - 1].t : 0;
+  if (S.chatSeenT == null) { S.chatSeenT = last; return; }
+  const fresh = chat.filter(m => m.t > S.chatSeenT);
+  if (!fresh.length) return;
+  S.chatSeenT = last;
+  const g = d.game;
+  const open = !$('#chatbox').classList.contains('hidden');
+  for (const m of fresh) {
+    if (!g) continue;
+    const seat = g.players.findIndex(p => p.name === m.name);
+    if (seat < 0) continue;
+    showBubble(m.text, posOf(g, seat));
+    if (!open && seat !== g.me) S.unread++;
+  }
+  updateChatBadge();
+}
+
+function showBubble(text, pos) {
+  const layer = $('#callout-layer');
+  if (!layer) return;
+  for (const old of layer.querySelectorAll('.bubble.at-' + pos)) old.remove();   // one per seat
+  const el = document.createElement('div');
+  el.className = 'bubble at-' + pos;
+  el.textContent = text;
+  layer.appendChild(el);
+  setTimeout(() => el.remove(), 5000);
+}
+
+function updateChatBadge() {
+  document.querySelectorAll('[data-chat-count]').forEach(el => {
+    el.textContent = S.unread > 9 ? '9+' : String(S.unread);
+    el.classList.toggle('hidden', !S.unread);
+  });
+}
+
+function toggleChat(open) {
+  const box = $('#chatbox');
+  open = open ?? box.classList.contains('hidden');
+  box.classList.toggle('hidden', !open);
+  if (!open) return;
+  S.unread = 0;
+  updateChatBadge();
+  const list = $('#game-chat');
+  list.scrollTop = list.scrollHeight;
+  if (!S.phone) $('input', box).focus();   // phones: no keyboard until they tap the box
 }
 
 function showCallout(text, pos, big) {
@@ -916,19 +1044,33 @@ function hideModal() {
   $('#modal-tab').classList.add('hidden');
 }
 
+/* The card is built once per result. While it is up only its footer changes (who pressed
+   下一局, the buttons), so only the footer is redrawn: the card does not pop in again and
+   keeps its scroll position each time someone gets ready. */
 function renderModal(d, g) {
   const m = $('#modal');
-  let html = null, id = null;
+  let parts = null, id = null;
   if (g.phase === 'result' && g.result) {
     id = 'r' + g.result.title + JSON.stringify(g.result.deltas);
-    html = resultHTML(d, g);
+    parts = resultHTML(d, g);
   } else if (g.phase === 'over' && g.final) {
     id = 'over';
-    html = finalHTML(d, g);
+    parts = finalHTML(d, g);
   }
-  if (!html) { hideModal(); S.modalId = null; return; }
+  if (!parts) { hideModal(); S.modalId = null; S.modalKey = null; return; }
   if (id !== S.modalId) { S.modalId = id; S.modalHidden = false; }
-  if (html !== S.modalKey) { S.modalKey = html; m.innerHTML = html; }
+  const chatBtn = '<button class="btn chat-mini" data-open-chat>💬 聊天<span class="cbadge hidden" data-chat-count></span></button>';
+  const foot = chatBtn + parts.foot;
+  if (parts.body !== S.modalKey || !$('.modal-foot', m)) {
+    S.modalKey = parts.body;
+    S.modalFoot = foot;
+    m.innerHTML = `<div class="modal-card">${parts.body}<div class="modal-foot">${foot}</div></div>`;
+    updateChatBadge();
+  } else if (foot !== S.modalFoot) {
+    S.modalFoot = foot;
+    $('.modal-foot', m).innerHTML = foot;
+    updateChatBadge();
+  }
   m.classList.toggle('hidden', S.modalHidden);
   $('#modal-tab').classList.toggle('hidden', !S.modalHidden);
 }
@@ -936,7 +1078,7 @@ function renderModal(d, g) {
 function resultHTML(d, g) {
   const r = g.result, tw = g.family !== 'jp';
   const tag = r.type === 'win' ? (r.wins[0].tsumo ? '自摸' : (tw ? '胡牌' : '榮和')) : '流局';
-  let h = `<div class="modal-card"><h2>${esc(r.title)}<span class="tag">${tag}</span></h2>`;
+  let h = `<h2>${esc(r.title)}<span class="tag">${tag}</span></h2>`;
   if (r.type === 'win') {
     for (const w of r.wins) {
       h += '<div class="res-win">';
@@ -980,25 +1122,26 @@ function resultHTML(d, g) {
       `<td class="num ${v > 0 ? 'plus' : v < 0 ? 'minus' : ''}">${v > 0 ? '+' : ''}${fmt(v)}</td><td class="num">${fmt(r.scores[i])}</td></tr>`;
   }).join('') + '</table>';
   const meReady = g.players[g.me].ready;
-  h += `<div class="modal-foot"><div class="ready-list">${g.players.map(p =>
+  const foot = `<div class="ready-list">${g.players.map(p =>
     `<span class="${p.ready ? 'ok' : ''}">${p.ready ? '✓ ' : ''}${esc(p.name)}</span>`).join('')}</div><div>` +
     '<button class="btn" data-hide-modal>看牌桌</button> ' +
     `<button class="btn primary" data-ready ${meReady ? 'disabled' : ''}>${meReady ? '等其他人…' : (r.over ? '看最終結果' : '下一局')}</button>` +
-    '</div></div></div>';
-  return h;
+    '</div>';
+  return { body: h, foot };
 }
 
 function finalHTML(d, g) {
   const medal = ['🥇', '🥈', '🥉', '4'];
-  let h = '<div class="modal-card"><h2>對局結束</h2><ol class="final-list">';
+  let h = '<h2>對局結束</h2><ol class="final-list">';
   g.final.forEach((f, i) => {
     h += `<li class="r${i + 1}"><span class="rank">${medal[i]}</span><span class="fn">${esc(f.name)}${f.seat === g.me ? '（你）' : ''}</span>` +
       `<span class="fs">${fmt(f.score)}</span></li>`;
   });
-  h += '</ol><div class="modal-foot"><button class="btn" data-hide-modal>看牌桌</button><div>';
-  h += '<button class="btn" data-exit>離開房間</button> ';
-  h += d.is_host ? '<button class="btn primary" data-restart>回到房間再開一場</button>' : '<span class="muted">等待房主再開一場…</span>';
-  return h + '</div></div></div>';
+  h += '</ol>';
+  let foot = '<button class="btn" data-hide-modal>看牌桌</button><div>';
+  foot += '<button class="btn" data-exit>離開房間</button> ';
+  foot += d.is_host ? '<button class="btn primary" data-restart>回到房間再開一場</button>' : '<span class="muted">等待房主再開一場…</span>';
+  return { body: h, foot: foot + '</div>' };
 }
 
 /* ------------------------------------------------------------------ reference pages */
@@ -1059,6 +1202,7 @@ function onHandClick(e, dbl) {
   const el = e.target.closest('.htile');
   const g = S.data && S.data.game;
   if (!el || !g) return;
+  if (Date.now() < S.noClickUntil) return;   // the click that ends a swipe
   const key = el.dataset.key, t = el.dataset.t;
   const o = g.options;
   if (chPicking(g)) {
@@ -1079,10 +1223,92 @@ function onHandClick(e, dbl) {
   }
   if (dbl) return;
   if (myTurn && !can) {
-    toast(S.riichiMode ? '這張打出去不能立直' : (g.players[g.me].riichi ? '立直後只能打摸到的牌' : '這張現在不能打（食替限制）'));
+    toast(cantDiscardMsg(g));
   }
   S.sel = (S.sel && S.sel.key === key) ? null : { key, t };
   rerenderLocal();
+}
+
+function cantDiscardMsg(g) {
+  return S.riichiMode ? '這張打出去不能立直' : (g.players[g.me].riichi ? '立直後只能打摸到的牌' : '這張現在不能打（食替限制）');
+}
+
+// 摸切: double-tap anywhere off the hand discards the tile just drawn.
+function tsumogiri() {
+  const g = S.data && S.data.game;
+  const o = g && g.phase === 'playing' && g.options;
+  if (!o || o.kind !== 'turn' || !g.drawn) return;
+  const allowed = S.riichiMode ? (o.riichi || []) : (o.allowed || []);
+  if (!allowed.includes(g.drawn)) { toast(cantDiscardMsg(g)); return; }
+  discard(g.drawn, true);
+}
+
+const TAP_IGNORE = 'button, input, label, a, select, .htile, #actions, #topbar, #sidelog, #hintbox.tap, [data-diff]';
+function onScreenTap(e) {
+  if (!e.isPrimary || e.button > 0 || e.target.closest(TAP_IGNORE)) { S.lastTap = null; return; }
+  const p = appPoint(e.clientX, e.clientY), now = Date.now(), l = S.lastTap;
+  if (l && now - l.t < 400 && Math.hypot(p.x - l.x, p.y - l.y) < 40) {
+    S.lastTap = null;
+    tsumogiri();
+  } else {
+    S.lastTap = { t: now, x: p.x, y: p.y };
+  }
+}
+
+/* Swipe to discard: drag a tile up out of the hand and let go. A short drag snaps back.
+   Coordinates are app coordinates, so "up" stays up on a turned phone too. */
+function onHandDown(e) {
+  if (!e.isPrimary || e.button > 0) return;
+  const el = e.target.closest('.htile');
+  const g = S.data && S.data.game;
+  if (!el || !g || chPicking(g) || !(g.options && g.options.kind === 'turn')) return;
+  const p = appPoint(e.clientX, e.clientY);
+  S.drag = { id: e.pointerId, el, key: el.dataset.key, t: el.dataset.t, x: p.x, y: p.y, active: false, ghost: null };
+}
+
+function dragLimit(d) {
+  return Math.max(30, d.el.offsetHeight * 0.75);
+}
+
+function onHandMove(e) {
+  const d = S.drag;
+  if (!d || e.pointerId !== d.id) return;
+  const p = appPoint(e.clientX, e.clientY);
+  const dx = p.x - d.x, dy = p.y - d.y;
+  if (!d.active) {
+    if (Math.hypot(dx, dy) < 10) return;
+    d.active = true;
+    const r = appRect(d.el);
+    const ghost = d.el.cloneNode(true);
+    ghost.classList.remove('sel', 'tenpai', 'spare');
+    ghost.classList.add('drag-ghost');
+    Object.assign(ghost.style, { left: r.left + 'px', top: r.top + 'px' });
+    ghost.style.setProperty('--w', d.el.offsetWidth + 'px');
+    document.body.appendChild(ghost);
+    d.ghost = ghost;
+    d.el.classList.add('dragging');
+  }
+  e.preventDefault();
+  d.ghost.style.transform = `translate(${dx}px, ${dy}px)`;
+  d.ghost.classList.toggle('armed', dy < -dragLimit(d));
+}
+
+function onHandUp(e, cancelled) {
+  const d = S.drag;
+  if (!d || e.pointerId !== d.id) return;
+  S.drag = null;
+  if (!d.active) return;   // a plain tap: the click handler takes it
+  S.noClickUntil = Date.now() + 350;
+  d.ghost.remove();
+  d.el.classList.remove('dragging');
+  const p = appPoint(e.clientX, e.clientY);
+  const g = S.data && S.data.game;
+  const out = !cancelled && p.y - d.y < -dragLimit(d);
+  if (out && g && g.options && g.options.kind === 'turn') {
+    if (d.el.classList.contains('can')) { discard(d.t, d.key === 'd'); return; }
+    toast(cantDiscardMsg(g));
+  }
+  if (S.handDirty && S.data && S.data.game) rerenderLocal();
 }
 
 function onActionClick(e) {
@@ -1132,13 +1358,6 @@ function onActionClick(e) {
   if (o.kind === 'call') { $('#actions').innerHTML = ''; S.actionsKey = null; }
   // re-sync the buttons with the latest state once the server answered (covers rejected actions)
   act(action).then(() => { S.actionsKey = null; if (S.data && S.data.game) renderActions(S.data, S.data.game); });
-}
-
-// The table is landscape-only on phones; home and lobby still work upright.
-function checkRotate() {
-  const inGame = !$('#screen-game').classList.contains('hidden');
-  const phonePortrait = window.innerWidth < window.innerHeight && window.innerWidth < 600;
-  $('#rotate-tip').classList.toggle('hidden', !(inGame && phonePortrait));
 }
 
 function toggleMenu(open) {
@@ -1224,9 +1443,23 @@ function init() {
     inp.value = '';
   }));
 
+  // in-game chat
+  $('#chatbox').addEventListener('click', e => {
+    const q = e.target.closest('[data-quick]');
+    if (q) act({ type: 'chat', text: q.dataset.quick });
+    if (e.target.closest('[data-close-chat]')) toggleChat(false);
+  });
+  document.addEventListener('click', e => { if (e.target.closest('[data-open-chat]')) toggleChat(); });
+  document.addEventListener('click', e => { if (e.target.closest('[data-diff]')) toggleDiff(); });
+
   // game
   $('#myhand').addEventListener('click', e => onHandClick(e, false));
   $('#myhand').addEventListener('dblclick', e => onHandClick(e, true));
+  $('#myhand').addEventListener('pointerdown', onHandDown);
+  window.addEventListener('pointermove', onHandMove, { passive: false });
+  window.addEventListener('pointerup', e => onHandUp(e, false));
+  window.addEventListener('pointercancel', e => onHandUp(e, true));
+  $('#screen-game').addEventListener('pointerdown', onScreenTap);
   $('#actions').addEventListener('click', onActionClick);
   $('#hintbox').addEventListener('click', () => {
     const g = S.data && S.data.game;
@@ -1293,10 +1526,16 @@ function init() {
     else if (audioCtx.state === 'suspended') audioCtx.resume();
   });
   let rt = null;
-  window.addEventListener('resize', () => {
-    clearTimeout(rt);
-    rt = setTimeout(() => { checkRotate(); if (S.data && S.data.game) renderGame(S.data); }, 80);
-  });
+  const relayout = () => {
+    // typing on a turned phone: the keyboard shrinks the window; keep the layout until it closes
+    const typing = S.rotated && document.activeElement && document.activeElement.matches('input');
+    if (typing) return;
+    applyRotation();
+    if (S.data && S.data.game) renderGame(S.data);
+  };
+  window.addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(relayout, 80); });
+  document.addEventListener('focusout', () => { if (S.rotated) { clearTimeout(rt); rt = setTimeout(relayout, 300); } });
+  applyRotation();
   setInterval(tickTimer, 250);
   // Free cloud hosts (Render) sleep after 15 minutes without new requests, and an open
   // event stream does not count. While someone is in a room, say hello every 4 minutes.

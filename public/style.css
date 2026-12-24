@@ -18,6 +18,7 @@
   --pgap: 12px;               /* center box -> pond */
   --rOff: -40px;              /* riichi stick, from the center box edge */
   --panelW: 0px; --safeL: 0px; --safeR: 0px; --safeB: 0px;
+  --vw: 1vw; --vh: 1vh;       /* 1% of the game's width / height (swapped on a turned phone) */
 }
 * { box-sizing: border-box; }
 html, body {
@@ -34,6 +35,8 @@ html, body {
 body { user-select: none; -webkit-user-select: none; }
 input, button, select { font: inherit; }
 input { user-select: text; -webkit-user-select: text; }
+/* phone held upright: app.js sets width/height to the screen's height/width and turns the page */
+body.rotated { position: fixed; left: 0; top: 0; transform-origin: 0 0; }
 .hidden { display: none !important; }
 .muted { color: rgba(244, 241, 232, .65); }
 .small { font-size: 13px; }
@@ -161,7 +164,7 @@ input { user-select: text; -webkit-user-select: text; }
 .lobby-actions { margin-top: 18px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .lobby-actions .btn.primary { font-size: 18px; padding: 12px 28px; }
 .chat-card { display: flex; flex-direction: column; min-height: 300px; }
-.chat-list { flex: 1; overflow-y: auto; font-size: 14px; min-height: 120px; max-height: 50vh; padding-right: 4px; }
+.chat-list { flex: 1; overflow-y: auto; font-size: 14px; min-height: 120px; max-height: calc(var(--vh) * 50); padding-right: 4px; }
 .chat-list .msg { margin: 3px 0; word-break: break-word; }
 .chat-list .msg b { color: var(--gold); margin-right: 4px; }
 .chat-form { display: flex; gap: 6px; margin-top: 8px; }
@@ -275,6 +278,10 @@ body.nums .tile[data-n]::after {
 .seat-tag .wd.dealer { color: #ff6b5b; }
 .seat-tag .sc { font-variant-numeric: tabular-nums; }
 .seat-tag.turn { background: linear-gradient(to top, rgba(242,193,78,.65), rgba(242,193,78,0)); color: #fff; }
+.seat-tag { pointer-events: auto; cursor: pointer; }
+.seat-tag .sc.diff { font-weight: 800; }
+.sc.diff.plus { color: #8ff0a8; }
+.sc.diff.minus { color: #ffa395; }
 .riichi-stick {
   position: absolute; left: 50%; top: calc(50% + var(--Coff) / 2 + var(--rOff)); transform: translateX(-50%);
   width: calc(var(--Cw) * .62); height: calc(var(--S) * .011); background: #fff; border-radius: 99px;
@@ -291,6 +298,7 @@ body.nums .tile[data-n]::after {
   display: flex; align-items: flex-end; --w: var(--ow); white-space: nowrap;
 }
 .ohand .backs { display: flex; align-items: flex-end; }
+.ohand .tile.ph { visibility: hidden; }   /* the drawn tile's place while waiting */
 .ohand .backs .gap, #myhand .gap { width: calc(var(--w) * .35); flex: none; }
 .ohand .flw { display: flex; align-items: flex-end; margin-left: calc(var(--w) * .3); --w: calc(var(--ow) * .8); }
 .my-flw { display: flex; align-items: flex-end; margin-left: calc(var(--hw) * .3); --w: calc(var(--hw) * .6); }
@@ -321,14 +329,16 @@ body.nums .tile[data-n]::after {
   display: flex; align-items: center; gap: 10px; font-size: 14px; margin-bottom: 6px;
   background: linear-gradient(180deg, rgba(0,0,0,.55), rgba(0,0,0,.4)); padding: 4px 12px; border-radius: 999px; pointer-events: auto;
   border: 1px solid rgba(255, 255, 255, .1);
-  max-width: 96vw; white-space: nowrap; overflow: hidden;
+  max-width: calc(var(--vw) * 96); white-space: nowrap; overflow: hidden;
 }
 #mystatus .me-wind { font-weight: 900; color: var(--gold); }
 #mystatus .me-wind.dealer { color: #ff6b5b; }
 #mystatus .msg { color: #fff; }
 #mystatus .msg.go { color: var(--gold); font-weight: 700; }
+#mystatus .my-sc { cursor: pointer; border-bottom: 1px dotted rgba(255,255,255,.5); }
+#mystatus .my-sc.on { color: var(--gold); border-bottom-color: var(--gold); }
 #mystatus .timer { background: #d64545; color: #fff; border-radius: 999px; padding: 0 8px; font-weight: 700; font-variant-numeric: tabular-nums; }
-#myhand { display: flex; align-items: flex-end; --w: var(--hw); pointer-events: auto; }
+#myhand { display: flex; align-items: flex-end; --w: var(--hw); pointer-events: auto; touch-action: none; }
 #myhand .htile { cursor: default; transition: transform .1s; }
 #myhand .htile.can { cursor: pointer; }
 @media (hover: hover) { #myhand.myturn .htile.can:hover { transform: translateY(-8%); } }
@@ -345,6 +355,13 @@ body.nums .tile[data-n]::after {
 }
 #myhand .htile.recv { background: linear-gradient(180deg, #e9f7ff 0%, #bfe3fa 100%); }
 #myhand .drawn { margin-left: calc(var(--w) * .35); }
+#myhand .drawn.ph .tile { visibility: hidden; }   /* keeps the drawn tile's place */
+#myhand .drawn.fresh { animation: drawin .22s ease-out; }
+@keyframes drawin { from { transform: translateY(-40%); opacity: 0; } }
+#myhand .htile.dragging { opacity: .25; }
+.drag-ghost { position: fixed; z-index: 85; margin: 0; pointer-events: none; transition: none; filter: none !important;
+  box-shadow: 0 12px 24px rgba(0,0,0,.5); }
+.drag-ghost.armed { box-shadow: 0 0 0 3px var(--gold), 0 0 18px rgba(242,193,78,.8), 0 12px 24px rgba(0,0,0,.5); }
 #myhand .my-melds { display: flex; align-items: flex-end; margin-left: calc(var(--w) * .4); --w: calc(var(--hw) * .78); }
 #myhand.riichi-mode .htile.can { box-shadow: 0 0 0 3px #ff9f43, 0 4px 10px rgba(0,0,0,.4); }
 
@@ -352,7 +369,7 @@ body.nums .tile[data-n]::after {
 #hintbox {
   position: absolute; left: 12px; bottom: calc(var(--handH) + 8px); z-index: 20;
   background: rgba(0, 0, 0, .7); border-radius: 12px; padding: 8px 12px; font-size: 14px;
-  max-width: min(560px, 60vw); --w: 30px; pointer-events: none;
+  max-width: min(560px, calc(var(--vw) * 60)); --w: 30px; pointer-events: none;
 }
 #hintbox .hrow { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 #hintbox .wt { display: flex; align-items: flex-end; gap: 2px; margin-right: 6px; }
@@ -381,7 +398,7 @@ body.nums .tile[data-n]::after {
 #actions {
   position: absolute; right: 14px; bottom: calc(var(--handH) + 8px); z-index: 25;
   display: flex; gap: 10px; align-items: flex-end; justify-content: flex-end; flex-wrap: wrap;
-  max-width: 70vw;
+  max-width: calc(var(--vw) * 70);
 }
 .call-info {
   display: flex; align-items: center; gap: 8px; background: rgba(0,0,0,.6); padding: 6px 12px;
@@ -444,7 +461,7 @@ body.nums .tile[data-n]::after {
 }
 .modal-card {
   background: var(--paper); color: var(--ink); border-radius: 16px; padding: 18px 22px;
-  width: min(760px, 96vw); max-height: 94vh; overflow-y: auto; box-shadow: 0 20px 60px rgba(0,0,0,.5);
+  width: min(760px, calc(var(--vw) * 96)); max-height: calc(var(--vh) * 94); overflow-y: auto; box-shadow: 0 20px 60px rgba(0,0,0,.5);
   animation: popin .2s ease-out;
 }
 .modal-card h2 { margin: 0 0 10px; display: flex; align-items: center; gap: 10px; }
@@ -488,7 +505,7 @@ body.nums .tile[data-n]::after {
   position: fixed; inset: 0; background: rgba(0, 0, 0, .55); z-index: 65;
   display: flex; align-items: center; justify-content: center; padding: 10px;
 }
-.guide-card { width: min(1000px, 97vw); height: 94vh; padding: 0; display: flex; flex-direction: column; overflow: hidden; }
+.guide-card { width: min(1000px, calc(var(--vw) * 97)); height: calc(var(--vh) * 94); padding: 0; display: flex; flex-direction: column; overflow: hidden; }
 .g-head {
   display: flex; align-items: center; justify-content: space-between; gap: 10px;
   padding: 10px 14px; background: #efe6cf; border-bottom: 1px solid #ddd0ad; flex: none;
@@ -559,13 +576,6 @@ body.nums .tile[data-n]::after {
 }
 #toast.show { opacity: 1; }
 
-#rotate-tip {
-  position: fixed; inset: 0; z-index: 90; background: rgba(8, 30, 20, .96);
-  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; font-size: 18px;
-}
-#rotate-tip div { font-size: 54px; }
-#rotate-tip p { margin: 0; padding: 0 24px; text-align: center; }
-#rotate-tip b { color: var(--gold); }
 
 /* ---------------------------------------------------------------- phones (landscape only)
    body.phone is set by layout() when the window is short and wide. The table fills the
@@ -632,13 +642,13 @@ body.phone .call-info { font-size: 12px; padding: 4px 8px; --w: 22px; gap: 6px; 
 body.phone .abtn { font-size: 18px; padding: 8px 16px; border-radius: 12px; justify-content: center; --w: 18px; box-shadow: 0 3px 0 rgba(0,0,0,.35); }
 body.phone .abtn.win { font-size: 22px; padding: 10px 18px; }
 body.phone #sidelog {
-  left: calc(var(--safeL) + 6px); top: 62px; width: min(300px, 46vw);
+  left: calc(var(--safeL) + 6px); top: 62px; width: min(300px, calc(var(--vw) * 46));
   max-height: calc(100% - 68px - var(--handH));
 }
 
 body.phone #modal, body.phone #help, body.phone #guide { padding: 6px; }
 body.phone #btn-exit { display: none; }
-body.phone .guide-card { height: calc(100vh - 12px); padding: 0; }
+body.phone .guide-card { height: calc(var(--vh) * 100 - 12px); padding: 0; }
 body.phone .g-head { padding: 6px 10px; }
 body.phone .g-tab { padding: 4px 10px; font-size: 13px; }
 body.phone .g-body { padding: 8px 12px 14px; }
@@ -647,7 +657,7 @@ body.phone .g-list { grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)
 body.phone .g-ex { --w: 17px; }
 body.phone .am-list { grid-template-columns: repeat(auto-fill, minmax(380px, 1fr)); }
 body.phone .am-tiles { --w: 19px; }
-body.phone .modal-card { padding: 12px 16px 0; max-height: calc(100vh - 12px); width: min(760px, 98vw); }
+body.phone .modal-card { padding: 12px 16px 0; max-height: calc(var(--vh) * 100 - 12px); width: min(760px, calc(var(--vw) * 98)); }
 body.phone .modal-card h2 { font-size: 18px; margin-bottom: 6px; }
 body.phone .res-win { padding-top: 6px; margin-top: 6px; }
 body.phone .res-head { font-size: 15px; margin-bottom: 4px; }
@@ -661,3 +671,49 @@ body.phone .modal-foot { position: sticky; bottom: 0; background: var(--paper); 
 body.phone .final-list li { padding: 6px 10px; font-size: 16px; }
 body.phone .final-list li.r1 { font-size: 18px; }
 body.phone .help-card ul { line-height: 1.5; }
+
+/* ---------------------------------------------------------------- in-game chat */
+.chat-btn { position: relative; }
+.cbadge {
+  position: absolute; top: -5px; right: -5px; min-width: 17px; height: 17px; padding: 0 4px; border-radius: 9px;
+  background: #e53935; color: #fff; font-size: 11px; line-height: 17px; font-weight: 800; text-align: center;
+  box-shadow: 0 1px 3px rgba(0,0,0,.4);
+}
+.btn.chat-mini { position: relative; padding: 9px 12px; }
+body.phone .desk-only { display: none !important; }
+body.phone #btn-chat-phone { position: absolute; right: calc(var(--safeR) + 6px); top: 6px; z-index: 30; width: 34px; height: 34px; }
+#chatbox {
+  position: fixed; right: 12px; top: calc(var(--topH) + 8px); width: 320px; max-height: calc(var(--vh) * 70); z-index: 62;
+  display: flex; flex-direction: column; padding: 10px; border-radius: 12px;
+  background: rgba(10, 30, 20, .97); border: 1px solid rgba(242, 193, 78, .25); box-shadow: 0 10px 30px rgba(0,0,0,.55);
+}
+#chatbox .chat-list { min-height: 80px; max-height: none; flex: 1 1 auto; }
+.cx-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; color: var(--gold); }
+.cx-head .icon-btn { width: 28px; height: 28px; font-size: 14px; }
+.cx-quick { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.cx-quick .btn { box-shadow: 0 2px 0 rgba(0,0,0,.25); }
+body.phone #chatbox { right: calc(var(--safeR) + 6px); top: 6px; width: min(300px, calc(var(--vw) * 46)); max-height: calc(100% - 12px); padding: 8px; }
+body.phone #chatbox .chat-list { font-size: 13px; min-height: 50px; }
+body.phone .cx-quick { gap: 4px; margin-top: 6px; }
+body.phone .cx-quick .btn { padding: 4px 8px; }
+/* speech bubbles next to whoever spoke (badges sit in the table corners) */
+.bubble {
+  position: absolute; z-index: 42; max-width: 42%; padding: 6px 11px; border-radius: 12px; pointer-events: none;
+  background: #fffdf5; color: #222; font-size: 15px; line-height: 1.35; word-break: break-word;
+  box-shadow: 0 6px 16px rgba(0,0,0,.4); animation: bubble 5s ease forwards;
+}
+.bubble.at-right { right: calc(var(--S) * .01); top: calc(var(--S) * .095); }
+.bubble.at-top { left: calc(var(--S) * .01); top: calc(var(--S) * .095); }
+.bubble.at-left { left: calc(var(--S) * .01); bottom: calc(var(--S) * .095); }
+.bubble.at-bottom { right: calc(var(--S) * .01); bottom: calc(var(--S) * .02); background: #fff3c4; }
+body.phone .bubble { font-size: 12px; padding: 4px 8px; max-width: 46%; }
+body.phone .bubble.at-right { right: 4px; top: 44px; }
+body.phone .bubble.at-top { left: 4px; top: 44px; }
+body.phone .bubble.at-left { left: 4px; bottom: 44px; }
+body.phone .bubble.at-bottom { right: 4px; bottom: 4px; }
+@keyframes bubble {
+  0% { opacity: 0; transform: translateY(6px) scale(.9); }
+  6% { opacity: 1; transform: none; }
+  85% { opacity: 1; }
+  100% { opacity: 0; }
+}
